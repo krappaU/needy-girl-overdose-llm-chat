@@ -74,7 +74,8 @@ What the mod does and how to install it: [README.md](README.md). This file has w
 
 ## Releasing
 
-The build on every push works on GitHub. The release part of the action has not been tried yet.
+Both parts of the action have worked on GitHub, first for v0.1.0. GitHub's compiler makes a slightly different `LlmJine.dll`, so try the zip
+from the draft in a clean copy of the game, not only your own.
 
 Once, before the first release, and again whenever `tools/corlib.sha256` changes: GitHub can't make the .NET libraries, because that takes the
 game and a Unity editor. So they are uploaded by hand as a release of their own, called `libraries-1`.

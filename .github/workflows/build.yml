@@ -1,5 +1,5 @@
 # Builds the mod on every push. A tag such as v0.1.0 also makes a draft of a release with the zip for players.
-# The build works on GitHub. The release job has not been tried yet. How to release: AGENTS.md.
+# How to release: AGENTS.md.
 name: Build
 
 on:
