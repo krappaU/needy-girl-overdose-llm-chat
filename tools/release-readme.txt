@@ -11,7 +11,8 @@ INSTALL
    at Address, paste a link to a model on Hugging Face into Model, and press OK. A good start (2 GB):
        https://huggingface.co/mradermacher/bella-bartender-3b-GGUF
    Your own .gguf files go into the folder BepInEx/models. Or use Ollama (https://ollama.com/download) or another
-   server. The README on the project's page says more.
+   server. The README on the project's page says more:
+       https://github.com/krappaU/needy-girl-overdose-llm-chat
 
 UNINSTALL
 Delete winhttp.dll, doorstop_config.ini, LLM-JINE-README.txt and the folder BepInEx (your models are
