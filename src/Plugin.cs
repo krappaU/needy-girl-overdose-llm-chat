@@ -10,7 +10,7 @@ namespace LlmJine
     /// The mod's entry point. The game destroys this object right after the start, so everything that has to keep running
     /// lives in <see cref="JineChat"/>.
     /// </summary>
-    [BepInPlugin(Id, "LLM JINE", "0.1.0")]
+    [BepInPlugin(Id, "LLM JINE", "0.1.1")]
     public sealed class Plugin : BaseUnityPlugin
     {
         internal const string Id = "ngo.llm.jine";
