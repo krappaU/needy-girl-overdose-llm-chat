@@ -1,0 +1,66 @@
+# Builds the mod on every push. A tag such as v0.1.0 also makes a draft of a release with the zip for players.
+# NOT TESTED YET: it was written before the project was on GitHub. How to release: AGENTS.md.
+name: Build
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Download BepInEx
+        run: |
+          source tools/common.sh
+          mkdir -p third_party
+          curl -fsSL --retry 3 -o "$BEPINEX_ZIP" "$BEPINEX_URL"
+      - name: Compile
+        run: tools/build-without-game.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: OllamaJine.dll
+          path: build/OllamaJine.dll
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to create the release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Check that the tag fits the version in the source
+        run: grep -qF "\"${GITHUB_REF_NAME#v}\")]" src/Plugin.cs
+      - name: Download BepInEx, the .NET libraries and llama.cpp
+        run: |
+          source tools/common.sh
+          mkdir -p third_party
+          curl -fsSL --retry 3 -o "$BEPINEX_ZIP" "$BEPINEX_URL"
+          gh release download libraries-1 --pattern corlib.zip --dir third_party
+          curl -fsSL --retry 3 -o "$LLAMA_ZIP" "$LLAMA_URL"
+      - name: Build and pack
+        run: |
+          tools/build-without-game.sh
+          ./pack.sh
+      - name: Create a draft of the release
+        run: gh release create "$GITHUB_REF_NAME" build/release/*.zip build/release/SHA256SUMS --verify-tag --draft --generate-notes

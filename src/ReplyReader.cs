@@ -42,7 +42,9 @@ namespace OllamaJine
 
         private readonly LanguageType _language;
         private readonly Tongue _tongue;
-        private readonly int _maxBubbles;
+        private readonly Regex _streamerName;
+        private readonly int _maxBubbles, _maxLength;
+        private readonly bool _spoken;
         private readonly List<string> _sent = new List<string>();
         private string _pending = "";
         private bool _thinking;
@@ -53,6 +55,15 @@ namespace OllamaJine
             _language = language;
             _tongue = Tongue.Of(language);
             _maxBubbles = maxBubbles;
+            _maxLength = _tongue.MaxLength;
+            _streamerName = new Regex(@"^\s*(?:\*\*)?" + Regex.Escape(_tongue.Angel) + @"(?:\*\*)?\s*" + Colon + @"\s*(?:\*\*)?\s*", IgnoreCase);
+        }
+
+        /// <summary>For what she says in a stream. The subtitles there don't look like text messages.</summary>
+        public ReplyReader(LanguageType language, int maxLines, int maxLength) : this(language, maxLines)
+        {
+            _maxLength = maxLength;
+            _spoken = true;
         }
 
         /// <summary>True once Ame has said enough, or the model started to write the player's lines as well.</summary>
@@ -96,7 +107,7 @@ namespace OllamaJine
                 if (Full) return;
                 if (SpeaksForPlayer(part)) { Full = true; return; }
                 int before = _sent.Count;
-                foreach (string piece in Fit(Clean(part), _tongue.MaxLength))
+                foreach (string piece in Fit(Clean(part), _maxLength))
                 {
                     string bubble = Finish(piece);
                     if (bubble.Length == 0 || _sent.Contains(bubble)) continue;
@@ -147,7 +158,7 @@ namespace OllamaJine
         {
             s = Tag.Replace(s, "");
             if (!_tongue.EastAsian) s = Straighten(s);
-            s = OwnName.Replace(Bullet.Replace(s, ""), "").Trim();
+            s = _streamerName.Replace(OwnName.Replace(Bullet.Replace(s, ""), ""), "").Trim();
             if (Narration.IsMatch(s)) return "";
             s = Marks.Replace(s, "$1$2$3");
             s = Emphasis.Replace(Action.Replace(s, ""), "$1");
@@ -156,9 +167,13 @@ namespace OllamaJine
 
         private string Finish(string s)
         {
-            s = FullStop.Replace(s.Trim(), "");
-            if (_language == LanguageType.EN) s = Apostrophe.Replace(s, "");
-            if (_tongue.Lowercase) s = Lowercase(s);
+            s = s.Trim();
+            if (!_spoken)
+            {
+                s = FullStop.Replace(s, "");
+                if (_language == LanguageType.EN) s = Apostrophe.Replace(s, "");
+                if (_tongue.Lowercase) s = Lowercase(s);
+            }
             // The game keeps a prefab's sample text in the bubble if it is given nothing visible to show.
             return s.Any(c => !char.IsWhiteSpace(c)) ? s : "";
         }

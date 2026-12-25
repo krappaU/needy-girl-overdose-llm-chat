@@ -13,23 +13,34 @@ namespace OllamaJine
     internal sealed class Afterthoughts
     {
         private readonly Memories _memories;
-        private readonly Feelings _feelings = new Feelings();
+        private static Feelings _feelings; // the chat and the stream share it, so both together have one limit per day
 
-        private List<OllamaCall.Message> _question;                       // what the model is to judge next, or null
-        private OllamaCall _judging;                                      // set while it does
+        private static readonly Queue<KeyValuePair<int, List<Message>>> Left = new Queue<KeyValuePair<int, List<Message>>>(); // from a stream, with the day
+        private bool _judgingLeft;                             // the model is busy with the first of those
+
+        private List<Message> _question;                       // what the model is to judge next, or null
+        private ServerCall _judging;                                      // set while it does
         private bool _atOnce;                                             // the player has gone on writing, so don't wait for the end of the reply
         private int _day, _part;                                          // when the player got the reply
 
         private readonly Queue<Chapter> _chapters = new Queue<Chapter>(); // those that still need a note
-        private OllamaCall _noting;
+        private ServerCall _noting;
         private Chapter _chapter;                                         // the one that the model is writing about
 
-        public Afterthoughts(Memories memories) { _memories = memories; }
+        public Afterthoughts(Memories memories)
+        {
+            _memories = memories;
+            _feelings = new Feelings(); // another game has been loaded
+            Left.Clear();
+        }
+
+        /// <summary>For comments on a stream that is over before the model could judge them.</summary>
+        public static void JudgeLater(List<Message> question) { Left.Enqueue(new KeyValuePair<int, List<Message>>(Game.Day, question)); }
 
         /// <summary>The model has written a reply.</summary>
         /// <param name="question">See <see cref="Feelings.Question"/>.</param>
         /// <param name="finished">See <see cref="ChatLog.Finished"/>.</param>
-        public void Begin(List<OllamaCall.Message> question, List<Chapter> finished)
+        public void Begin(List<Message> question, List<Chapter> finished)
         {
             Stop();
             if (ModSettings.ChangeStats.Value) _question = question;
@@ -50,6 +61,7 @@ namespace OllamaJine
         {
             if (_judging != null) _judging.Cancel();
             _judging = null;
+            _judgingLeft = false; // it will be asked again
             _question = null;
             StopNoting();
         }
@@ -66,9 +78,18 @@ namespace OllamaJine
         public void Update(bool replyIsOut)
         {
             string answer, error;
+            if (_question == null && _judging == null && _noting == null && replyIsOut && Left.Count > 0)
+            {
+                if (Left.Peek().Key != Game.Day) { Left.Dequeue(); return; }
+                if (!Server.IsKnown()) return;
+                _judging = Ask(Left.Peek().Value, Feelings.Schema);
+                _judgingLeft = true;
+                _day = Game.Day;
+                _part = Game.DayPart;
+            }
             if (_question != null)
             {
-                if (!GraphicsMemory.IsKnown()) return;
+                if (!Server.IsKnown()) return;
                 _judging = Ask(_question, Feelings.Schema);
                 _question = null;
             }
@@ -76,7 +97,12 @@ namespace OllamaJine
             {
                 if (!replyIsOut && !_atOnce || !_judging.ReadAll(out answer, out error)) return;
                 _judging = null;
-                if (error == null) Feel(answer);
+                if (_judgingLeft) Left.Dequeue();
+                _judgingLeft = false;
+                if (error == null)
+                {
+                    if (_day == Game.Day && _part == Game.DayPart) Feel(answer, _day); // or else the player has been quicker
+                }
                 else Fail("Her stats don't change: " + error);
             }
             else if (_noting != null)
@@ -86,30 +112,31 @@ namespace OllamaJine
                 if (error == null) Remember(answer);
                 else Fail("She can't remember day " + _chapter.Day + " yet: " + error);
             }
-            else if (_chapters.Count > 0 && replyIsOut && GraphicsMemory.IsKnown())
+            else if (_chapters.Count > 0 && replyIsOut && Server.IsKnown())
             {
                 _chapter = _chapters.Dequeue();
                 _noting = Ask(Memories.Question(_chapter, Tongue.Of(Game.Language)), null);
             }
         }
 
-        private OllamaCall Ask(List<OllamaCall.Message> messages, string format)
+        private ServerCall Ask(List<Message> messages, string format)
         {
-            return OllamaCall.Chat(ModSettings.Url.Value.Trim(), ModSettings.BuildQuietBody(messages, format, _chapters.Count > 0), ModSettings.TimeoutSeconds.Value * 1000);
+            return ServerCall.Chat(Server.Api, ModSettings.QuietRequest(messages, format, _chapters.Count > 0), ModSettings.TimeoutSeconds.Value * 1000);
         }
 
         /// <summary>If one question fails, the next one would as well. There will be another chance after the next reply.</summary>
         private void Fail(string message)
         {
             Plugin.Log.LogWarning(message);
+            Server.Forget();
             _chapters.Clear();
         }
 
-        private void Feel(string answer)
+        /// <summary>Changes her stats according to the model's judgement.</summary>
+        public static void Feel(string answer, int day)
         {
-            if (_day != Game.Day || _part != Game.DayPart) return; // the player has been quicker
             int stress, affection;
-            string kind = _feelings.Read(answer, _day, Stat(StatusType.Stress), Stat(StatusType.Love), out stress, out affection);
+            string kind = _feelings.Read(answer, day, Stat(StatusType.Stress), Stat(StatusType.Love), out stress, out affection);
             if (kind == null)
             {
                 Plugin.Log.LogWarning("Her stats don't change, because the model's judgement makes no sense: \"" + answer + "\"");

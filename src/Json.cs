@@ -6,7 +6,7 @@ using System.Text;
 namespace OllamaJine
 {
     /// <summary>
-    /// Just enough JSON for the Ollama API. The game does ship Newtonsoft.Json, but Unity has stripped
+    /// Just enough JSON for talking to the servers. The game does ship Newtonsoft.Json, but Unity has stripped
     /// parts of it, so relying on it would be fragile.
     /// Objects parse to Dictionary&lt;string, object&gt;, arrays to List&lt;object&gt;, numbers to double.
     /// </summary>

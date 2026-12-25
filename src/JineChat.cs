@@ -18,6 +18,8 @@ namespace OllamaJine
         private static readonly AccessTools.FieldRef<JineView2D, ScrollRect> Scroll = AccessTools.FieldRefAccess<JineView2D, ScrollRect>("_scrollRect");
         private static readonly AccessTools.FieldRef<JineCell2D, TMP_Text> CellText = AccessTools.FieldRefAccess<JineCell2D, TMP_Text>("honbun");
 
+        private static readonly AccessTools.FieldRef<JineManager, bool> TimeIsShown = AccessTools.FieldRefAccess<JineManager, bool>("isJinedThisTime");
+
         private static readonly Memories Memories = LoadMemories();
 
         private static readonly string[] Dots = { ".", "..", "..." };
@@ -35,10 +37,10 @@ namespace OllamaJine
         private int _owedDay, _owedPart;
         private float _askAt;
         private bool _askedForModel;              // the settings have been opened, because no model is chosen
-        private OllamaCall _call;                 // set while the model is writing
+        private ServerCall _call;                 // set while the model is writing
         private ReplyReader _reader;              // set from the question until the last bubble is out
         private string _written;                  // the model's own words so far
-        private List<OllamaCall.Message> _judgement; // how to ask what the player's message did to her
+        private List<Message> _judgement; // how to ask what the player's message did to her
         private List<Chapter> _finished;          // all of the chat except for its latest part
         private Afterthoughts _afterthoughts;
         private readonly Queue<JineData> _outbox = new Queue<JineData>();
@@ -98,7 +100,9 @@ namespace OllamaJine
 
         private void OnApplicationQuit()
         {
-            OllamaCall.CloseAll();
+            ServerCall.CloseAll();
+            BuiltInServer.Stop();
+            if (Download.Current != null) Download.Current.Stop();
         }
 
         /// <summary>The send button was pressed.</summary>
@@ -141,7 +145,7 @@ namespace OllamaJine
                 return;
             }
             _askedForModel = false;
-            if (!GraphicsMemory.IsKnown()) return;
+            if (!Server.IsKnown()) return;
 
             var log = new ChatLog(Game.ChatLines());
             Situation now = Game.Now(log.Lines);
@@ -150,12 +154,12 @@ namespace OllamaJine
             now.Memories = Memories.Of(_finished, room / 2);
             string prompt = Persona.Fill(ModSettings.Prompt, now);
             _judgement = Feelings.Question(log.Lines, Tongue.Of(now.Language).Nick, ModSettings.TokensToAsk);
-            var talk = new List<OllamaCall.Message> { new OllamaCall.Message("system", prompt) };
+            var talk = new List<Message> { new Message("system", prompt) };
             talk.AddRange(ChatLog.Conversation(log.Latest(ModSettings.TokensToRead - ChatLog.Tokens(prompt)), Game.Greeting));
 
             StartReply(null);
             bool more = ModSettings.ChangeStats.Value || Memories.Missing(_finished).Count > 0;
-            _call = OllamaCall.Chat(ModSettings.Url.Value.Trim(), ModSettings.BuildBody(talk, more), ModSettings.TimeoutSeconds.Value * 1000);
+            _call = ServerCall.Chat(Server.Api, ModSettings.Request(talk, more), ModSettings.TimeoutSeconds.Value * 1000);
             ShowDots();
         }
 
@@ -179,9 +183,13 @@ namespace OllamaJine
             if (over) foreach (string bubble in _reader.Finish()) _outbox.Enqueue(new JineData(bubble));
             if (!over && !_reader.Full) return;
 
-            _call.Cancel(); // makes Ollama stop writing if it hasn't finished
+            _call.Cancel(); // makes the model stop writing if it hasn't finished
             _call = null;
-            if (error != null) Plugin.Log.LogWarning(error);
+            if (error != null)
+            {
+                Plugin.Log.LogWarning(error);
+                Server.Forget();
+            }
             if (_reader.Bubbles.Count > 0)
             {
                 _afterthoughts.Begin(_judgement, _finished);
@@ -239,6 +247,25 @@ namespace OllamaJine
             _reader = null;
             _outbox.Clear();
             HideDots();
+        }
+
+        /// <summary>
+        /// Leaves a note between the messages, for example about a stream. It is a line like those that the game itself puts there, so it is a part of
+        /// the saved game and does no harm in it, even without the mod. Nobody is told about it: an event that the player has walked away from
+        /// may still be waiting for the next message, and would take this for the answer.
+        /// </summary>
+        public static void AddNote(string text)
+        {
+            var jine = SingletonMonoBehaviour<JineManager>.Instance;
+            var chat = FindObjectOfType<JineChat>();
+            var lines = new List<JineData> { Notice(text) };
+            if (!TimeIsShown(jine)) lines.Insert(0, new JineData(JineType.None, JineUserType.timeSeparator, Game.DayPart));
+            TimeIsShown(jine) = true;
+            foreach (JineData line in lines)
+            {
+                jine.history.Add(line);
+                if (chat != null) chat._view.makeJine(line, 0).Forget();
+            }
         }
 
         private static void Post(JineData message)

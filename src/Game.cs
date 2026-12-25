@@ -100,6 +100,9 @@ namespace OllamaJine
                 Affection = affection,
                 Darkness = darkness,
                 Doings = days == null ? new List<KeyValuePair<int, string>>() : days.Zip(actions, (day, action) => new KeyValuePair<int, string>(day, action)).ToList(),
+                TitleOf = TitleOf,
+                Suspended = SingletonMonoBehaviour<EventManager>.Instance.kyuusiCount > 0,
+                FirstDate = SingletonMonoBehaviour<EventManager>.Instance.FirstDate.ToString(),
                 Examples = Persona.ExampleIds(stress, affection, darkness)
                     .Select(id => TextOf(new JineData((JineType)Enum.Parse(typeof(JineType), id)))).ToArray(),
             };
@@ -109,6 +112,12 @@ namespace OllamaJine
         {
             CmdType type;
             return Enum.TryParse(action, out type) ? NgoEx.CmdFromType(type).PassingTime : 1;
+        }
+
+        /// <summary>Null if there is no such title.</summary>
+        private static string TitleOf(string id)
+        {
+            return NgoEx.getTenComments().Exists(text => text.Id == id) ? NgoEx.TenTalk(id, Language) : null;
         }
 
         /// <summary>Everything that has been written in the chat, oldest first, in the current language.</summary>
@@ -124,8 +133,21 @@ namespace OllamaJine
             {
                 if (row.user == JineUserType.separator) { day = row.day; part = 0; }
                 else if (row.user == JineUserType.timeSeparator) part = row.day >= 0 ? row.day : part;
-                else if (row.user != JineUserType.eventSeparator && !IsLeftOut(row.id))
+                else if (row.user == JineUserType.eventSeparator)
                 {
+                    string note = StreamTalk.ReadNote(row.freeMessage);
+                    if (note != null) lines.Add(new ChatLine { Day = day, Part = part, IsNote = true, FromStream = true, Text = note, Source = row.freeMessage });
+                }
+                else
+                {
+                    string summary;
+                    if (IsLeftOut(row.id, out summary))
+                    {
+                        ChatLine last = lines.LastOrDefault();
+                        if (summary == null || last != null && last.Text == summary && last.Day == day && last.Part == part) continue;
+                        lines.Add(new ChatLine { Day = day, Part = part, IsNote = true, Text = summary, Source = "summary " + row.id });
+                        continue;
+                    }
                     JineUserType speaker;
                     string text = TextOf(row, out speaker);
                     if (string.IsNullOrEmpty(text)) continue;
@@ -160,18 +182,34 @@ namespace OllamaJine
             return text.Replace("\r", "").Trim();
         }
 
-        /// <summary>Scripted messages the model shouldn't imitate: endings, spoilers and the graphic scenes.</summary>
-        private static bool IsLeftOut(JineType id)
+        /// <summary>
+        /// Scripted messages the model shouldn't imitate: endings, spoilers and the graphic scenes. The player has seen them, so
+        /// Ame has to know at least that there was something.
+        /// </summary>
+        private static bool IsLeftOut(JineType id, out string summary)
         {
             string name = id.ToString();
-            return LeftOut.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal));
+            KeyValuePair<string, string> scene = LeftOut.FirstOrDefault(any => name.StartsWith(any.Key, StringComparison.OrdinalIgnoreCase));
+            summary = scene.Value;
+            return scene.Key != null;
         }
 
-        private static readonly string[] LeftOut =
+        private const string LoveTalk = "(Ame and her partner had a long, serious talk, because she wasn't sure whether she is really loved)";
+        private const string BadMoment = "(Ame had a very bad moment)";
+        private const string FameTalk = "(Ame talked about what it is like to be watched by so many people)";
+        private const string StreamIdea = "(Ame had an idea for a stream)";
+
+        private static readonly Dictionary<string, string> LeftOut = new Dictionary<string, string>
         {
-            "Ending_", "Jine_BeforeEnding", "Jine_Ending", "Jine_DarkAngel", "Scenario_", "Event_LongLINE", "Event_Wristcat",
-            "Event_Jisatumisui", "Event_DrugHolic", "Event_Hemp", "Event_Dialog", "NetaGet_Angel4", "NetaGet_HnaHaishin",
-            "NetaGet_ASMR", "NetaGet_Yami", "Jine_Reply_sibou", "dead_add"
+            { "Ending_", null }, { "Jine_BeforeEnding", null }, { "Jine_Ending", null }, { "Jine_DarkAngel", null }, { "Scenario_gedatsu", null },
+            { "Jine_Reply_sibou", null }, { "dead_add", null }, { "Event_Hemp", null },
+            { "Event_LongLINE", LoveTalk }, { "Event_Dialog", LoveTalk },
+            { "Event_Wristcat", BadMoment }, { "Event_Jisatumisui", BadMoment }, { "Event_DrugHolic", BadMoment }, { "NetaGet_Darkness", BadMoment },
+            { "YamiHi_FollowHi3_", BadMoment }, { "YamiHi_FollowHi5_", BadMoment }, { "YamiHi_SukiHi4_", BadMoment },
+            { "Scenario_happa_yamihateikeike", FameTalk }, { "Scenario_happa_yamitoraikeike", FameTalk },
+            { "Scenario_happa_yami", "(Ame was upset because her channel hardly grows)" }, { "NetaGet_Angel4", FameTalk },
+            { "NetaGet_HnaHaishin", StreamIdea }, { "NetaGet_ASMR", StreamIdea }, { "NetaGet_Yami", StreamIdea },
+            { "NetaGet_OtakuTalk4", StreamIdea }, { "NetaGet_Imbouron4", StreamIdea }
         };
 
         private static string Sticker(StampType sticker)

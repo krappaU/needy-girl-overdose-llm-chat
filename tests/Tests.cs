@@ -33,12 +33,19 @@ namespace OllamaJine
             JsonText();
             RequestBody();
             KeepAlive();
+            Addresses();
+            Servers();
+            Answers();
+            Refusals();
             Diaries();
             Prompts();
             Log();
             Remembering();
             Models();
+            BuiltIn();
+            Hub();
             Stats();
+            Streams();
         }
 
         // ---- ReplyReader ----
@@ -209,11 +216,11 @@ namespace OllamaJine
 
         private static void RequestBody()
         {
-            var messages = new List<OllamaCall.Message> { new OllamaCall.Message("system", "be \"ame\"\n"), new OllamaCall.Message("user", "hi") };
+            var messages = new List<Message> { new Message("system", "be \"ame\"\n"), new Message("user", "hi") };
             var options = new Dictionary<string, string> { { "num_ctx", "8192" }, { "temperature", "0.8" } };
             foreach (var want in new Dictionary<string, object> { { "off", false }, { "on", true }, { "low", "low" }, { "default", null } })
             {
-                object body = Json.Parse(OllamaCall.BuildBody("m:1b", want.Key, "", messages, options));
+                object body = Json.Parse(new OllamaApi("", "").BuildBody(new ChatRequest { Model = "m:1b", Think = want.Key, Messages = messages, Options = options }));
                 Check("thinking " + want.Key, Equals(Json.Get(body, "think"), want.Value), "" + Json.Get(body, "think"));
                 Check("no keep_alive or format unless set", Json.Get(body, "keep_alive") == null && Json.Get(body, "format") == null, "");
                 Check("options", Equals(Json.Get(body, "options", "num_ctx"), 8192.0) && Equals(Json.Get(body, "options", "temperature"), 0.8), "");
@@ -226,7 +233,214 @@ namespace OllamaJine
         private static void KeepAlive()
         {
             foreach (var want in new Dictionary<string, object> { { "-1", -1.0 }, { "0", 0.0 }, { "3600", 3600.0 }, { "30m", "30m" }, { "-1m", "-1m" }, { "1h30m", "1h30m" } })
-                Check("keep_alive " + want.Key, Equals(Json.Get(Json.Parse(OllamaCall.BuildBody("m", "off", want.Key, new OllamaCall.Message[0], new Dictionary<string, string>())), "keep_alive"), want.Value), "");
+                Check("keep_alive " + want.Key, Equals(Json.Get(Json.Parse(new OllamaApi("", "").BuildBody(new ChatRequest { Model = "m", KeepAlive = want.Key, Messages = new Message[0] })), "keep_alive"), want.Value), "");
+        }
+
+        // ---- The two kinds of servers ----
+
+        private static void Addresses()
+        {
+            Action<string, string, string> candidates = (url, kind, want) =>
+            {
+                string got = string.Join(" ", Api.Candidates(url, "", kind).Select(api => (api is OllamaApi ? "O:" : "A:") + api.Url));
+                Check("ways to talk to " + url + " (" + kind + ")", got == want, got);
+            };
+            candidates("127.0.0.1:11434/", "auto", "O:http://127.0.0.1:11434 A:http://127.0.0.1:11434/v1");
+            candidates("http://127.0.0.1:11434/v1", "auto", "O:http://127.0.0.1:11434 A:http://127.0.0.1:11434/v1");
+            candidates("http://127.0.0.1:11434/v1", "openai", "A:http://127.0.0.1:11434/v1");
+            candidates("https://openrouter.ai/api/v1", "auto", "A:https://openrouter.ai/api/v1");
+            candidates(" https://openrouter.ai/api/v1/chat/completions ", "", "A:https://openrouter.ai/api/v1");
+            candidates("https://generativelanguage.googleapis.com/v1beta/openai/", "openai", "A:https://generativelanguage.googleapis.com/v1beta/openai");
+            candidates("https://example.com/ollama", "auto", "O:https://example.com/ollama A:https://example.com/ollama");
+            candidates("http://192.168.1.5:5001", "ollama", "O:http://192.168.1.5:5001");
+            candidates("not a url", "auto", "O:http://not a url A:http://not a url/v1");
+            foreach (string url in new[] { "http://localhost:1", "http://10.1.2.3", "http://172.20.0.1", "http://192.168.0.9:80/v1", "http://169.254.1.1", "http://my-pc:8080", "http://box.local", "http://[fd00::1]", "http://[fe80::1]", "http://[::1]" })
+                Check(url + " is near", Api.IsNear(url), "");
+            foreach (string url in new[] { "https://openrouter.ai", "http://172.32.0.1", "http://8.8.8.8", "http://192.169.0.1", "http://[2001:db8::1]", "", "nonsense" })
+                Check(url + " is not near", !Api.IsNear(url), "");
+        }
+
+        private static ModelLookup LookUp(string url, string key, string kind, string model)
+        {
+            var lookup = new ModelLookup(url, key, kind, model);
+            for (int i = 0; i < 1500 && !lookup.Update(); i++) System.Threading.Thread.Sleep(2);
+            return lookup;
+        }
+
+        private static void Servers()
+        {
+            Action<string, Func<FakeServer.Request, string>, string, string> server = (name, answer, key, want) =>
+            {
+                using (var fake = new FakeServer(answer))
+                {
+                    ModelLookup found = LookUp(fake.Url, key, "auto", "m");
+                    string got = (found.Api is OllamaApi ? "ollama" : "openai") + (found.NeedsKey ? " needs key" : "") + (found.Models == null ? " no models"
+                        : " " + string.Join(",", found.Models.Select(model => model.Name + (model.CanChat ? "" : "-") + ":" + model.MaxContext)));
+                    Check("server: " + name, got == want, got);
+                }
+            };
+            server("Ollama", request => request.Path == "GET /api/tags" ? FakeServer.Json200("{\"models\":[{\"name\":\"m:latest\"}]}")
+                : request.Path == "POST /api/show" && (string)Json.Get(request.Json, "model") == "m:latest" ? FakeServer.Json200("{\"model_info\":{\"general.architecture\":\"x\",\"x.context_length\":4096}}")
+                : FakeServer.Reply(500, "text/plain", "?"), "", "ollama m:latest:4096");
+            Func<string, Func<FakeServer.Request, string>> other = list => request => request.Path == "GET /v1/models" ? FakeServer.Json200(list) : FakeServer.Reply(404, "application/json", "{\"error\":{\"message\":\"File Not Found\"}}");
+            server("llama.cpp", other("{\"object\":\"list\",\"models\":[],\"data\":[{\"id\":\"m\",\"meta\":{\"n_ctx\":6144,\"n_ctx_train\":131072}}]}"), "", "openai m:6144");
+            server("vLLM", other("{\"data\":[{\"id\":\"m\",\"max_model_len\":2048},{\"id\":\"text-embedding-3\"}]}"), "", "openai m:2048,text-embedding-3-:0");
+            server("still loading", other("{\"data\":[{\"id\":\"m\",\"meta\":null}]}"), "", "openai m:0");
+            server("KoboldCpp", request => request.Path == "GET /api/tags" ? FakeServer.Json200("{\"models\":[{\"name\":\"koboldcpp\"}]}") : other("{\"data\":[{\"id\":\"koboldcpp/m\"}]}")(request), "", "openai koboldcpp/m:0");
+            server("a web page that answers everything", request => FakeServer.Reply(200, "text/html", "<html></html>"), "", "openai no models");
+            server("JSON that means something else", request => FakeServer.Json200("{\"ok\":true}"), "", "openai no models");
+            server("no list of models", request => FakeServer.Reply(404, "text/plain", "?"), "", "openai no models");
+            server("a broken Ollama", request => FakeServer.Reply(500, "text/plain", "?"), "", "ollama no models");
+            using (var fake = new FakeServer(request => request.Path == "GET /api/tags" ? FakeServer.Json200("{\"models\":[{\"name\":\"m\"}]}") : FakeServer.Reply(500, "text/plain", "?")))
+                Check("details are missing", LookUp(fake.Url, "", "auto", "m").Incomplete, "");
+            Func<FakeServer.Request, string> locked = request => request.Key != "Bearer secret" ? FakeServer.Reply(401, "application/json", "{\"error\":{\"message\":\"no\"}}") : other("{\"data\":[{\"id\":\"m\"}]}")(request);
+            server("the wrong key", locked, "nope", "openai needs key no models");
+            server("no key", locked, "", "openai needs key no models");
+            server("the right key", locked, "secret", "openai m:0");
+            int asked = 0;
+            server("one that has to load the model first", request => ++asked < 3 ? FakeServer.Reply(503, "application/json", "{\"error\":{\"message\":\"Loading model\",\"code\":503}}")
+                : other("{\"data\":[{\"id\":\"m\"}]}")(request), "", "openai m:0");
+            ModelLookup nobody = LookUp("http://127.0.0.1:9", "", "auto", "m");
+            Check("nobody is there", nobody.Models == null && !nobody.NeedsKey && nobody.Api is OllamaApi, "");
+        }
+
+        /// <summary>Sends a request and returns the answer, or the error after a "!".</summary>
+        private static string Ask(Api api, ChatRequest request, int timeoutMs = 5000)
+        {
+            ServerCall call = ServerCall.Chat(api, request, timeoutMs);
+            string all = "", text, error;
+            for (int i = 0; i < 4000; i++)
+            {
+                bool over = call.Read(out text, out error);
+                all += text;
+                if (over) return error == null ? all : all + "!" + error;
+                System.Threading.Thread.Sleep(2);
+            }
+            return "never ends";
+        }
+
+        private static ChatRequest Question(bool quiet = false)
+        {
+            var request = new ChatRequest { Model = "m", Messages = new[] { new Message("user", "hi") }, Quiet = quiet };
+            request.Options["num_ctx"] = "8192";
+            request.Options["num_predict"] = quiet ? "600" : "4000";
+            if (quiet) { request.Options["temperature"] = "0"; request.Format = Feelings.Schema; }
+            return request;
+        }
+
+        private static void Answers()
+        {
+            Action<string, bool, string, string> answer = (name, quiet, sent, want) =>
+            {
+                using (var fake = new FakeServer(request => sent))
+                {
+                    string got = Ask(new OpenAiApi(fake.Url, ""), Question(quiet)).Replace(fake.Url, "URL");
+                    Check("answer: " + name, got == want, got);
+                }
+            };
+            Func<string, string> piece = text => "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":" + Json.Quote(text) + "},\"finish_reason\":null}]}\n\n";
+            const string stop = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+            answer("a stream", false, FakeServer.Stream(piece("he") + piece("y ♡") + stop), "hey ♡");
+            answer("lines that keep the connection alive", false, FakeServer.Stream(": OPENROUTER PROCESSING\n\n:\n\nevent: message\nid: 4\nretry: 3\n" + piece("hey") + ": keep-alive\n\n" + stop), "hey");
+            answer("no space, other line ends, no end", false, FakeServer.Stream(piece("hey").Replace("data: ", "data:").Replace("\n", "\r\n")), "hey");
+            answer("empty pieces and the bill", false, FakeServer.Stream("data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":null}}]}\n\ndata: {\"choices\":[{\"delta\":{\"reasoning_content\":\"hm\"}}]}\n\n"
+                + piece("hey") + "data: {\"choices\":[],\"usage\":{\"total_tokens\":5}}\n\ndata: [DONE]\n\n"), "hey");
+            answer("an empty reason to stop", false, FakeServer.Stream(piece("he").Replace("null", "\"\"") + piece("y") + stop), "hey");
+            answer("typed parts", false, FakeServer.Stream("data: {\"choices\":[{\"delta\":{\"content\":[{\"type\":\"thinking\",\"thinking\":[]},{\"type\":\"text\",\"text\":\"hey\"}]}}]}\n\n" + stop), "hey");
+            answer("an error in the middle", false, FakeServer.Stream(piece("he") + "data: {\"error\":{\"code\":502,\"message\":\"Provider died\"},\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"error\"}]}\n\n"), "he!The server: Provider died");
+            answer("only the reason for the end", false, FakeServer.Stream("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"error\"}]}\n\n"), "!The server stopped because of an error");
+            answer("only thoughts", false, FakeServer.Stream("data: {\"choices\":[{\"delta\":{\"reasoning\":\"hm\"},\"finish_reason\":\"length\"}]}\n\n"), "!The model thought for so long that it never got to its answer. Try it with thinking off.");
+            answer("all at once", true, FakeServer.Json200("\n\n{\n \"choices\": [{\"message\":{\"role\":\"assistant\",\"content\":\"{\\\"kind\\\":\\\"warm\\\"}\"},\"finish_reason\":\"stop\"}]\n}"), "{\"kind\":\"warm\"}");
+            answer("a stream although nobody has asked for one", true, FakeServer.Stream(piece("hey") + stop), "hey");
+            answer("a web page", false, FakeServer.Reply(200, "text/html", "<html>"), "!Something answers at URL, but it isn't a server for language models");
+            answer("the wrong key", false, FakeServer.Reply(401, "application/json", "{\"error\":{\"message\":\"Invalid key\"}}"), "!The server doesn't accept the API key in the settings: Invalid key");
+            answer("no credit", false, FakeServer.Reply(402, "application/json", "{\"error\":{\"message\":\"No credits\",\"code\":402}}"), "!The server: No credits");
+            answer("a list of errors", false, FakeServer.Reply(429, "application/json", "[{\"error\":{\"message\":\"Slow down\"}}]"), "!The server: Slow down");
+            answer("errors with details", false, FakeServer.Reply(404, "application/json", "{\"detail\":[{\"loc\":[\"x\"],\"msg\":\"Not here\"}]}"), "!The server: Not here");
+            answer("no explanation", false, FakeServer.Reply(500, "text/plain", "oops"), "!The server answered with HTTP 500");
+
+            using (var fake = new FakeServer(request => FakeServer.Reply(302, "text/plain", "")))
+            {
+                string got = Ask(new OpenAiApi(fake.Url, "secret"), Question());
+                Check("the key doesn't follow to another address", got.EndsWith("wants to send you somewhere else") && fake.Requests.Count == 1, got);
+            }
+            Check("no key without encryption", Ask(new OpenAiApi("http://example.com/v1", "secret"), Question()) == "!The API key is only sent to addresses that start with https://", "");
+            using (var fake = new FakeServer(request => null))
+            {
+                ServerCall call = ServerCall.Chat(new OpenAiApi(fake.Url, ""), Question(), 60000);
+                for (int i = 0; i < 1000 && fake.Requests.Count == 0; i++) System.Threading.Thread.Sleep(2);
+                call.Cancel();
+                string text, error;
+                Check("a dropped request is over at once", call.Read(out text, out error) && error == null, error);
+                Check("a server that never answers", Ask(new OpenAiApi(fake.Url, ""), Question(), 300) == "!The server took longer than 0 seconds to answer", "");
+            }
+            int loading = 0;
+            using (var fake = new FakeServer(request => ++loading < 3 ? FakeServer.Reply(503, "application/json", "{\"error\":{\"message\":\"Loading model\"}}") : FakeServer.Stream(piece("hey") + stop)))
+                Check("a server that is still loading", Ask(new OpenAiApi(fake.Url, ""), Question()) == "hey", "");
+        }
+
+        /// <summary>Servers that refuse a part of the request.</summary>
+        private static void Refusals()
+        {
+            Func<int, string, string> no = (status, message) => FakeServer.Reply(status, "application/json", "{\"error\":{\"message\":" + Json.Quote(message) + "}}");
+            Func<object, string, bool> has = (body, name) => Json.Get(body, name) != null;
+            Action<string, bool, Func<object, string>, int, string> server = (name, quiet, refuse, requests, last) =>
+            {
+                using (var fake = new FakeServer(request => refuse(request.Json) ?? FakeServer.Json200("{\"choices\":[{\"message\":{\"content\":\"ok\"},\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}")))
+                {
+                    var api = new OpenAiApi(fake.Url, "");
+                    string got = Ask(api, Question(quiet));
+                    int count = fake.Requests.Count;
+                    var body = (Dictionary<string, object>)fake.Requests[count - 1].Json;
+                    string sent = string.Join(" ", body.Keys.Where(key => key != "model" && key != "messages" && key != "stream").OrderBy(key => key, StringComparer.Ordinal));
+                    Check("refusal: " + name, got == "ok" && count == requests && sent == last, got + " after " + count + " requests, the last with " + sent);
+                    got = Ask(new OpenAiApi(fake.Url, ""), Question(quiet));
+                    Check("refusal is remembered: " + name, got == "ok" && fake.Requests.Count == count + 1, got + " " + fake.Requests.Count);
+                }
+            };
+            server("none", false, body => null, 1, "chat_template_kwargs enable_thinking max_tokens reasoning_effort");
+            server("none, quiet", true, body => null, 1, "chat_template_kwargs enable_thinking max_tokens reasoning_effort response_format temperature");
+            server("strict about names", false, body => has(body, "enable_thinking") ? no(422, "Extra inputs are not permitted: enable_thinking") : null, 2, "max_tokens reasoning_effort");
+            server("a new model of OpenAI", true, body => has(body, "enable_thinking") ? no(400, "Unknown parameter: 'enable_thinking'") : has(body, "max_tokens") ? no(400, "Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead.")
+                : (string)Json.Get(body, "reasoning_effort") == "none" ? no(400, "Unsupported value: 'reasoning_effort' does not support 'none'") : has(body, "temperature") ? no(400, "Unsupported value: 'temperature'") : null,
+                5, "max_completion_tokens reasoning_effort response_format");
+            server("no schema", true, body => (string)Json.Get(body, "response_format", "type") == "json_schema" ? no(400, "This response_format type is unavailable now") : null,
+                2, "chat_template_kwargs enable_thinking max_tokens reasoning_effort response_format temperature");
+            server("says nothing", true, body => has(body, "response_format") || has(body, "enable_thinking") ? FakeServer.Reply(400, "text/plain", "Bad Request") : null,
+                4, "max_tokens reasoning_effort temperature");
+            server("no thinking at all", false, body => has(body, "reasoning_effort") ? no(400, "this model has no reasoning_effort") : null, 3, "chat_template_kwargs enable_thinking max_tokens");
+
+            using (var fake = new FakeServer(request => no(400, "nope")))
+            {
+                string got = Ask(new OpenAiApi(fake.Url, ""), Question(true));
+                Check("a server that refuses everything", got == "!The server: nope" && fake.Requests.Count == 8, got + " " + fake.Requests.Count);
+            }
+            using (var fake = new FakeServer(request => no(400, "the request exceeds the available context size, try increasing it")))
+            {
+                string got = Ask(new OpenAiApi(fake.Url, ""), Question());
+                Check("too long a chat is no matter of names", got.StartsWith("!The server: the request exceeds") && fake.Requests.Count == 1, got);
+            }
+            using (var fake = new FakeServer(request => (string)Json.Get(request.Json, "reasoning_effort") == "none" ? no(400, "reasoning_effort: none is not supported") : FakeServer.Stream("data: [DONE]\n\n")))
+            {
+                var api = new OpenAiApi(fake.Url, "");
+                ChatRequest narrow = Question();
+                narrow.Room = 1000;
+                Check("nothing known yet", !api.ThinksAnyway("m"), "");
+                Ask(api, narrow);
+                Check("thoughts have to fit too", Equals(Json.Get(fake.Requests[1].Json, "max_tokens"), 1000.0) && api.ThinksAnyway("m"), fake.Requests[1].Body);
+            }
+            int turn = 0;
+            using (var fake = new FakeServer(request => ++turn == 1 ? no(400, "enable_thinking?") : turn == 3 ? no(429, "slow down") : FakeServer.Stream("data: [DONE]\n\n")))
+            {
+                for (int i = 0; i < 3; i++) Ask(new OpenAiApi(fake.Url, ""), Question());
+                Check("other errors don't count as refusals", fake.Requests.Count == 4, fake.Requests.Count + "");
+            }
+            ChatRequest short_ = Question();
+            short_.Room = 1000;
+            Check("the answer leaves room for the chat", Equals(Json.Get(Json.Parse(new OpenAiApi("http://a", "").BuildBody(short_)), "max_tokens"), 1000.0), "");
+            string online = new OpenAiApi("https://example.com/v1", "k").BuildBody(Question());
+            Check("no local names for an online service", !online.Contains("enable_thinking") && !online.Contains("num_ctx"), online);
+            Check("the key is not in the request", !online.Contains("\"k\""), online);
         }
 
         // ---- ChatLog ----
@@ -274,7 +488,7 @@ namespace OllamaJine
             List<ChatLine> wordy = Enumerable.Range(0, 300).Select(i => Line(2, 0, i % 2 == 0, i + new string(i % 3 == 0 ? 'あ' : 'x', i * 37 % 490))).ToList();
             foreach (Chapter chapter in new ChatLog(wordy).Chapters)
             {
-                List<OllamaCall.Message> question = Memories.Question(chapter, Tongue.Of(LanguageType.EN));
+                List<Message> question = Memories.Question(chapter, Tongue.Of(LanguageType.EN));
                 int size = ChatLog.Tokens(question[0].Content) + chapter.Lines.Sum(line => ChatLog.Tokens(line.Text));
                 Check("a chapter that can be summed up", size <= 2048 - 600 && question[1].Content.Split('\n').Length == chapter.Lines.Count
                     && question[1].Content.EndsWith(chapter.Lines.Last().Text), size + " tokens");
@@ -295,6 +509,10 @@ namespace OllamaJine
             Check("conversation", text == "u:(day 1, night)|a:heeey|u:hi/you there?|a:yes|u:(day 2, around noon)|a:morning|u:hey/(day 2, early evening)/back", text);
             text = string.Join("|", ChatLog.Conversation(talk.Skip(3).ToList(), "heeey").Select(m => m.Role[0] + ":" + m.Content.Replace("\n", "/")));
             Check("conversation that she starts", text == "u:(day 2, around noon)|a:morning|u:hey/(day 2, early evening)/back", text);
+            var scene = new ChatLine { Day = 2, Part = 1, IsNote = true, Text = "(Ame had\nan idea)", Source = "summary x" };
+            text = string.Join("|", ChatLog.Conversation(talk.Concat(new[] { scene }).ToList(), "heeey").Select(m => m.Role[0] + ":" + m.Content.Replace("\n", "/")));
+            Check("what happened comes in brackets", text.EndsWith("|u:hey/(day 2, early evening)/back/(Ame had/an idea)"), text);
+            Check("nobody has said that", scene.Told("p-chan") == "(Ame had an idea)" && talk[0].Told("p-chan") == "p-chan: hi" && talk[2].Told("p-chan") == "Ame: yes", "");
             Check("empty conversation", ChatLog.Conversation(new List<ChatLine>(), "heeey").Count == 0, "");
 
             Func<ChatLine, string> key = line => new ChatLog(new List<ChatLine> { Line(2, 0, true, "morning"), line }).Chapters[0].Key;
@@ -352,6 +570,21 @@ namespace OllamaJine
                 Check("another course of the same day", memories.Missing(new ChatLog(Chat(0, 9)).Chapters).Count == 1, "");
                 Check("nothing typed", memories.Missing(new ChatLog(new List<ChatLine> { Line(2, 0, true, "hi", false) }).Chapters).Count == 0, "");
 
+                // A model that got stuck
+                Func<string, string> stored = note =>
+                {
+                    File.Delete(file);
+                    var one = new Memories(file);
+                    one.Add(chapters[0], note);
+                    return string.Join("|", one.Of(new[] { chapters[0] }, 9999)).Replace("Day " + chapters[0].Day + ": ", "");
+                };
+                string stuck = string.Concat(Enumerable.Repeat("Ame: p-chan is going to work today ", 30));
+                Check("a note that repeats itself", stored(stuck + "Ame: p-cha") == "Ame: p-chan is going to work today", stored(stuck));
+                Check("sentences that repeat themselves", stored("He likes tea. She likes 3.5 cups. He likes tea. She likes") == "He likes tea. She likes 3.5 cups.", stored("He likes tea. She likes 3.5 cups. He likes tea. She likes"));
+                Check("an ordinary note", stored("p-chan はお茶が好き。Ame は猫が好き。") .Length > 20 && stored("One. Two! Three?") == "One. Two! Three?", stored("p-chan はお茶が好き。Ame は猫が好き。"));
+                Check("a name with a full stop", stored("M. a promis un dîner. M. travaille. Ame a peur.") == "M. a promis un dîner. M. travaille. Ame a peur.", "");
+                Check("an endless note", stored(string.Join(" ", Enumerable.Range(0, 900))).Length <= 800, "");
+
                 memories = new Memories(Path.Combine(file, "not a folder"));
                 bool failed = false;
                 try { memories.Add(chapters[0], "x"); } catch (IOException) { failed = true; }
@@ -370,7 +603,7 @@ namespace OllamaJine
                 + "{\"name\":\"embed:latest\",\"details\":{\"context_length\":512},\"capabilities\":[\"embedding\"]},{\"name\":\"hf.co/me/Old-Model:Q4_K_M\",\"details\":{\"family\":\"llama\"}},{\"name\":\"old:latest\"}]}");
             Check("list of models", string.Join(", ", models.Select(text)) == "big:27b chat=True think=True context=1048576 levels=?, embed:latest chat=False think=False context=512 levels=?, "
                 + "hf.co/me/Old-Model:Q4_K_M chat=True think=? context=0 levels=?, old:latest chat=True think=? context=0 levels=?", string.Join(", ", models.Select(text)));
-            Check("empty list", ModelInfo.ReadList("{\"models\":[]}").Count == 0 && ModelInfo.ReadList("{\"models\":null}").Count == 0 && ModelInfo.ReadList("{}").Count == 0, "");
+            Check("empty list", ModelInfo.ReadList("{\"models\":[]}").Count == 0 && ModelInfo.ReadList("{\"models\":null}").Count == 0 && ModelInfo.ReadList("{}") == null && ModelInfo.ReadList("[]") == null, "");
 
             foreach (var want in new Dictionary<string, string> { { "big:27b", "big:27b" }, { "Big:27B", "big:27b" }, { "big", null }, { "old", "old:latest" }, { "old:latest", "old:latest" },
                 { "hf.co/me/Old-Model:Q4_K_M", "hf.co/me/Old-Model:Q4_K_M" }, { "hf.co/me/Old-Model", null }, { "", null } })
@@ -427,10 +660,10 @@ namespace OllamaJine
             var small = new ModelInfo { Megabytes = 6247, Layers = 32, BytesPerToken = 8 * 4 * 512 * 2 };
             Check("a small model has room for a large context", small.LayersBesideTheGame(16304, 131072) == null, "");
 
-            foreach (string url in new[] { "http://127.0.0.1:11434", "localhost:11434", "http://localhost", "http://[::1]:11434/" })
-                Check(url + " is on this computer", OllamaCall.IsOnThisComputer(url), "");
+            foreach (string url in new[] { "http://127.0.0.1:11434", "http://localhost", "http://[::1]:11434/" })
+                Check(url + " is on this computer", Api.IsOnThisComputer(url), "");
             foreach (string url in new[] { "http://192.168.1.20:11434", "https://example.com/ollama", "", "http://", "not a url" })
-                Check(url + " is not on this computer", !OllamaCall.IsOnThisComputer(url), "");
+                Check(url + " is not on this computer", !Api.IsOnThisComputer(url), "");
         }
 
         // ---- Feelings ----
@@ -505,41 +738,215 @@ namespace OllamaJine
 
             var chat = new List<ChatLine>();
             for (int i = 0; i < 12; i++) chat.Add(Line(5, 0, i % 3 != 0, "line " + i));
-            Check("nothing to judge", Feelings.Question(new List<ChatLine>(), "p-chan", 9999)[1].Content.EndsWith(": \"\""), "");
+            Check("nothing to judge", Feelings.Question(new List<ChatLine>(), "p-chan", 9999).Last().Content.EndsWith(": \"\""), "");
             chat.Add(Line(5, 0, false, "sorry\nreally"));
             chat.Add(Line(5, 0, false, "love you"));
-            List<OllamaCall.Message> question = Feelings.Question(chat, "p-chan", 9999);
-            Check("the judge knows who is who", question.Count == 2 && question[0].Content.Contains("p-chan is the person") && !question[0].Content.Contains("{"), question[0].Content);
-            Check("the judge gets the last lines", question[1].Content == "Ame: line 4\nAme: line 5\np-chan: line 6\nAme: line 7\nAme: line 8\np-chan: line 9\nAme: line 10\nAme: line 11\n"
-                + "p-chan: sorry really\np-chan: love you\n\nThe message to judge is: \"sorry really / love you\"", question[1].Content);
+            List<Message> question = Feelings.Question(chat, "p-chan", 9999);
+            Check("the judge knows who is who", question[0].Content.Contains("p-chan is the person") && !question[0].Content.Contains("{nick"), question[0].Content);
+            Check("the judge gets the last lines", question.Last().Content == "Ame: line 4\nAme: line 5\np-chan: line 6\nAme: line 7\nAme: line 8\np-chan: line 9\nAme: line 10\nAme: line 11\n"
+                + "p-chan: sorry really\np-chan: love you\n\nThe message to judge is: \"sorry really / love you\"", question.Last().Content);
+            Check("worked examples in turns", question.Count == 30 && question.Skip(1).Select((message, n) => message.Role == (n % 2 == 0 ? "user" : "assistant")).All(right => right), question.Count + "");
+            foreach (Message answer in question.Where(message => message.Role == "assistant"))
+                Check("the examples use the schema", Feelings.Schema.Contains(Json.Quote((string)Json.Get(Json.Parse(answer.Content), "kind"))), answer.Content);
             chat.Add(Line(5, 0, true, "from an event"));
-            Check("the judge gets the player's message", Feelings.Question(chat, "p-chan", 9999)[1].Content == question[1].Content, Feelings.Question(chat, "p-chan", 9999)[1].Content);
+            Check("the judge gets the player's message", Feelings.Question(chat, "p-chan", 9999).Last().Content == question.Last().Content, Feelings.Question(chat, "p-chan", 9999).Last().Content);
             chat.Add(Line(5, 0, false, "a chosen answer", false)); // the game has already counted this one
             chat.Add(Line(5, 0, false, "so?"));
-            string asked = Feelings.Question(chat, "p-chan", 9999)[1].Content;
+            string asked = Feelings.Question(chat, "p-chan", 9999).Last().Content;
             Check("the judge doesn't judge chosen answers", asked.EndsWith("Ame: from an event\np-chan: a chosen answer\np-chan: so?\n\nThe message to judge is: \"so?\""), asked);
             chat.Add(Line(5, 0, false, "[sticker]", false));
             chat.Add(Line(5, 0, true, "a canned reply", false));
             chat.Add(Line(5, 0, false, "hello?"));
-            asked = Feelings.Question(chat, "p-chan", 9999)[1].Content;
+            asked = Feelings.Question(chat, "p-chan", 9999).Last().Content;
             Check("a sticker between two messages", asked.EndsWith("p-chan: so?\np-chan: [sticker]\nAme: a canned reply\np-chan: hello?\n\nThe message to judge is: \"so? / hello?\""), asked);
             chat.Add(Line(5, 1, false, "back"));
-            asked = Feelings.Question(chat, "p-chan", 9999)[1].Content;
+            asked = Feelings.Question(chat, "p-chan", 9999).Last().Content;
             Check("she doesn't come back to what was before", asked.EndsWith("\np-chan: back\n\nThe message to judge is: \"back\""), asked);
             question = Feelings.Question(chat.GetRange(0, 1), "p-chan", 9999);
-            Check("the very first message", question[1].Content == "p-chan: line 0\n\nThe message to judge is: \"line 0\"", question[1].Content);
+            Check("the very first message", question.Last().Content == "p-chan: line 0\n\nThe message to judge is: \"line 0\"", question.Last().Content);
+
+            foreach (string raw in new[] { "{\"kind\":\"warm\"}", "<think>hm {x}</think>\n{\"kind\":\"warm\"}", "```json\n{\"kind\": \"warm\"}\n```" })
+                Check("reads the judgement " + raw, read(raw, 9) == "warm", "");
+            foreach (string raw in new[] { "warm", "}{", "{\"kind\":\"warm\"" })
+                Check("no judgement in " + raw, read(raw, 9) == null && s == 0 && a == 0, "");
 
             // Whatever the player writes, the question has to fit into the smallest context
             chat = Enumerable.Range(0, 30).Select(i => Line(5, 0, i < 10, i + new string('x', 497))).ToList();
-            question = Feelings.Question(chat, "p-chan", 1536);
-            string three = chat[27].Text + " / " + chat[28].Text + " / " + chat[29].Text;
-            int size = ChatLog.Tokens(question[0].Content) + ChatLog.Tokens(question[1].Content);
-            Check("many long messages in a row", question[1].Content.EndsWith("\nThe message to judge is: \"" + three + "\"") && size <= 1536, size + " tokens");
+            question = Feelings.Question(chat, "p-chan", 2048 - 600);
+            string two = chat[28].Text + " / " + chat[29].Text;
+            int size = question.Sum(message => ChatLog.Tokens(message.Content));
+            Check("many long messages in a row", question.Last().Content.EndsWith("\nThe message to judge is: \"" + two + "\"") && size <= 2048 - 600, size + " tokens");
             question = Feelings.Question(chat, "p-chan", 100);
-            Check("at least the last message", question[1].Content == "p-chan: " + chat[29].Text + "\n\nThe message to judge is: \"" + chat[29].Text + "\"", "");
+            Check("at least the last message", question.Last().Content == "p-chan: " + chat[29].Text + "\n\nThe message to judge is: \"" + chat[29].Text + "\"", "");
         }
 
         // ---- Persona ----
+
+        private static void Hub()
+        {
+            foreach (var link in new Dictionary<string, string>
+            {
+                { "https://huggingface.co/a.b/c-GGUF", "a.b/c-GGUF|main||" }, { " \"huggingface.co/a/b/\" ", "a/b|main||" }, { "a/b_1.0-GGUF", "a/b_1.0-GGUF|main||" },
+                { "https://huggingface.co/a/b/tree/main", "a/b|main||" }, { "https://huggingface.co/a/b/tree/main/Q8%20x", "a/b|main|Q8 x|" },
+                { "https://huggingface.co/a/b/blob/v2/x/y.Q4_K_M.gguf", "a/b|v2|x/y.Q4_K_M.gguf|" }, { "https://huggingface.co/a/b/resolve/main/y.gguf?download=true", "a/b|main|y.gguf|" },
+                { "ollama run hf.co/a/b:Q5_K_S", "a/b|main||Q5_K_S" }, { "http://www.huggingface.co/a/b?library=llama-cpp", "a/b|main||" }, { "https://huggingface.co/a/b/discussions/1", "a/b|main||" },
+                { "https://huggingface.co/a/b?show_file_info=x%2Fy.Q6_K.gguf&z=1", "a/b|main|x/y.Q6_K.gguf|" }, { "", null }, { "bella", null }, { "bella:latest", null }, { "a.gguf", null }, { "models/a.gguf", null }, { "C:\\models\\a.gguf", null }, { "../a", null },
+                { "https://example.com/a/b", null }, { "https://nothuggingface.co/a/b", null }, { "https://huggingface.co/a", null }, { "https://example.com/huggingface.com/a/b", null }
+            })
+            {
+                HubLink read = HubLink.Read(link.Key);
+                string all = read == null ? null : read.Repository + "|" + read.Version + "|" + read.Path + "|" + read.Tag;
+                Check("link " + link.Key, all == link.Value, all);
+            }
+
+            string folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "jine-test-" + Guid.NewGuid().ToString("N")), models = System.IO.Path.Combine(folder, "models");
+            BuiltInServer.Folder = folder;
+            string site = HubLink.Site, content = new string('x', 300000) + "end", commit = new string('c', 40);
+            Func<string, string> hash = text => BitConverter.ToString(new System.Security.Cryptography.SHA256Managed().ComputeHash(Encoding.ASCII.GetBytes(text))).Replace("-", "").ToLowerInvariant();
+            Func<string, string, string> entry = (path, text) => "{\"rfilename\":\"" + path + "\",\"size\":" + text.Length + ",\"lfs\":{\"sha256\":\"" + hash(text) + "\"}}";
+            string listing = "{\"sha\":\"" + commit + "\",\"gated\":false,\"siblings\":[" + string.Join(",", new[]
+            {
+                "{\"rfilename\":\"README.md\",\"size\":5}", entry("m.Q4_K_M.gguf", content), entry("m.Q4_K_S.gguf", "small"), entry("m.i1-Q4_K_M.gguf", content + "longer"),
+                entry("m.mmproj-f16.gguf", "eyes"), entry("bad\\\"name.gguf", "x"), entry("..gguf", "x"), entry("big/m.Q8_0-00002-of-00002.gguf", content + "2"), entry("big/m.Q8_0-00001-of-00002.gguf", content + "1"),
+                entry("m.half-00001-of-00002.gguf", "x"), entry("m.wrong.gguf", "right"), entry("m.huge.gguf", "x").Replace("\"size\":1,", "\"size\":900000000000000,")
+            }) + "]}";
+            int cuts = 0;
+            bool ranges = true;
+            using (var server = new FakeServer(request =>
+            {
+                if (request.Path == "GET /api/models/a/b/revision/main?blobs=true") return FakeServer.Json200(listing);
+                if (request.Path == "GET /api/models/a/secret/revision/main?blobs=true") return FakeServer.Json200(listing.Replace("\"gated\":false", "\"gated\":\"manual\""));
+                if (request.Path == "GET /api/models/a/none/revision/main?blobs=true") return FakeServer.Json200("{\"sha\":\"" + commit + "\",\"siblings\":[]}");
+                if (request.Path == "GET /api/models/a/odd/revision/main?blobs=true") return FakeServer.Json200("<html>");
+                string start = "GET /a/b/resolve/" + commit + "/";
+                if (!request.Path.StartsWith(start, StringComparison.Ordinal)) return FakeServer.Reply(401, "application/json", "{\"error\":\"Invalid username or password.\"}");
+                string file = request.Path.Substring(start.Length), body = file == "m.wrong.gguf" ? "wrong" : file == "m.Q4_K_S.gguf" ? "small" : content + (file.Contains("00001") ? "1" : file.Contains("00002") ? "2" : "");
+                int status = 200;
+                if (request.Range.Length > 0 && ranges)
+                {
+                    body = body.Substring(int.Parse(request.Range.Substring(6).TrimEnd('-')));
+                    status = 206;
+                }
+                if (cuts > 0) { cuts--; request.Missing = body.Length - body.Length / 2; body = body.Substring(0, body.Length / 2); }
+                return FakeServer.Reply(status, "application/octet-stream", body);
+            }))
+            try
+            {
+                HubLink.Site = server.Url;
+                Func<string, HubListing> list = text => { var asked = new HubListing(HubLink.Read(text)); Wait(() => asked.IsDone); return asked; };
+                Func<string, string> pick = text => { HubFile file = list(text).Pick(HubLink.Read(text)); return file == null ? null : file.Name; };
+                HubListing found = list("a/b");
+                string names = string.Join(",", found.Files.Select(file => file.Name + " " + file.Parts.Count).ToArray());
+                Check("hub, files", found.Error == null && names == "m.Q4_K_S 1,m.wrong 1,m.Q4_K_M 1,m.i1-Q4_K_M 1,m.Q8_0-00001-of-00002 2,m.huge 1", names);
+                Check("hub, labels", HubListing.Labels(found.Files)[0] == "Q4_K_S   0.00 GB" && HubListing.Labels(found.Files)[4] == "Q8_0   0.00 GB", string.Join(",", HubListing.Labels(found.Files).ToArray()));
+                Check("hub, usual size", pick("a/b") == "m.Q4_K_M", pick("a/b"));
+                Check("hub, size in the link", pick("hf.co/a/b:q4_k_s") == "m.Q4_K_S" && pick("hf.co/a/b:Q2") == null, pick("hf.co/a/b:Q2"));
+                Check("hub, folder in the link", pick("hf.co/a/b/tree/main/big") == "m.Q8_0-00001-of-00002", "");
+                Check("hub, second part in the link", pick("hf.co/a/b/blob/main/big/m.Q8_0-00002-of-00002.gguf") == "m.Q8_0-00001-of-00002", "");
+                foreach (HubFile file in found.Files) Check("hub, link to " + file.Name, pick(HubLink.Read("a/b").To(file)) == file.Name, HubLink.Read("a/b").To(file));
+                Check("hub, errors", list("a/nothing").Error == "HubNothing" && list("a/secret").Error == "HubGated" && list("a/none").Error == "HubNoFiles" && list("a/odd").Error == "HubOffline", list("a/odd").Error);
+
+                Action<string> start = text => { HubLink link = HubLink.Read(text); Download.Start(link, found.Pick(link), found.Commit); };
+                Func<string, bool> there = name => System.IO.File.Exists(System.IO.Path.Combine(models, name));
+                Func<int> files = () => System.IO.Directory.GetFiles(models).Length;
+                Func<string> state = () => Download.Current.Error + " " + Download.Current.Percent + " " + files();
+                cuts = 2;
+                start("a/b");
+                Check("download, says so", Download.Explain("m.Q4_K_M") != null && Download.Explain("other") == null, Download.Explain("m.Q4_K_M"));
+                Wait(() => !Download.IsRunning);
+                Check("download, continues after a lost connection", Download.Current.HasSucceeded && Download.Current.Percent == 100 && files() == 1
+                    && System.IO.File.ReadAllText(System.IO.Path.Combine(models, "m.Q4_K_M.gguf")) == content, state());
+                Check("download, asks only for the rest", server.Requests.Count(request => request.Range.Length > 0) == 2, "");
+                start("a/b"); Wait(() => !Download.IsRunning);
+                Check("download, is there already", Download.Current.HasSucceeded && files() == 1, state());
+                start("hf.co/a/b/blob/main/m.huge.gguf");
+                Check("download, no space", !Download.IsRunning && Download.Current.Error == "HubNoSpace" && files() == 1 && Download.LinkFor("m.huge") == null, state());
+                start("hf.co/a/b/tree/main/big"); Wait(() => !Download.IsRunning);
+                Check("download, two parts", Download.Current.HasSucceeded && there("m.Q8_0-00001-of-00002.gguf") && there("m.Q8_0-00002-of-00002.gguf") && files() == 3, state());
+                start("hf.co/a/b/blob/main/m.wrong.gguf"); Wait(() => !Download.IsRunning);
+                Check("download, wrong checksum", Download.Current.Error == "HubDamaged" && !there("m.wrong.gguf") && files() == 4, state()); // the link stays
+
+                // It was stopped earlier, and the server can or can't send only the rest.
+                foreach (bool can in new[] { true, false })
+                {
+                    foreach (string file in System.IO.Directory.GetFiles(models)) System.IO.File.Delete(file);
+                    ranges = can;
+                    string link = HubLink.Read("a/b").To(found.Pick(HubLink.Read("a/b")));
+                    System.IO.File.WriteAllText(System.IO.Path.Combine(models, "m.Q4_K_M.gguf.link"), link);
+                    System.IO.File.WriteAllText(System.IO.Path.Combine(models, "m.Q4_K_M.gguf." + hash(content).Substring(0, 12) + ".part"), content.Substring(0, 200000));
+                    System.IO.File.WriteAllText(System.IO.Path.Combine(models, "m.Q4_K_M.gguf.0123456789ab.part"), "an older version");
+                    Check("download, remembers the link", Download.LinkFor("m.Q4_K_M") == link && Download.Explain("m.Q4_K_M") != null && Download.LinkFor("<|\"") == null && string.Join(",", Download.Unfinished().ToArray()) == "m.Q4_K_M", Download.LinkFor("m.Q4_K_M"));
+                    start("a/b"); Wait(() => !Download.IsRunning);
+                    Check("download, continued " + can, Download.Current.HasSucceeded && files() == 1 && new System.IO.FileInfo(System.IO.Path.Combine(models, "m.Q4_K_M.gguf")).Length == content.Length, state());
+                }
+                System.IO.File.WriteAllText(System.IO.Path.Combine(models, "m.Q4_K_S.gguf"), "something else");
+                start("hf.co/a/b:Q4_K_S");
+                Check("download, never replaces a file", Download.Current.Error == "HubExists" && System.IO.File.ReadAllText(System.IO.Path.Combine(models, "m.Q4_K_S.gguf")) == "something else", state());
+            }
+            finally { HubLink.Site = site; Download.Forget(); System.IO.Directory.Delete(folder, true); }
+        }
+
+        private static void Wait(Func<bool> done)
+        {
+            for (int i = 0; i < 1000 && !done(); i++) System.Threading.Thread.Sleep(10);
+        }
+
+        private static void BuiltIn()
+        {
+            foreach (var time in new Dictionary<string, int> { { "", 300 }, { "0", 1 }, { "0s", 1 }, { "5m", 300 }, { "1h30m", 5400 }, { "90", 90 }, { "1.5h", 5400 }, { "-1", -1 }, { "-1m", -1 }, { "soon", 300 } })
+                Check("built-in, keep alive \"" + time.Key + "\"", BuiltInServer.Seconds(time.Key) == time.Value, BuiltInServer.Seconds(time.Key).ToString());
+            string arguments = BuiltInServer.Arguments("My model", 8192, "5m", "temperature=0.8, num_gpu=20", 3000);
+            Check("built-in, arguments", arguments.Contains("\"../models/My model.gguf\"") && arguments.Contains("--ctx-size 8192")
+                && arguments.Contains("--fit-target 3000") && arguments.Contains("--gpu-layers 20") && arguments.Contains("--offline") && !arguments.Contains("temperature"), arguments);
+            Check("built-in, layers left to the server", !BuiltInServer.Arguments("m", 8192, "", "", 1).Contains("gpu-layers"), "");
+            Check("built-in, address", BuiltInServer.IsMeantBy(" Built-In ") && !BuiltInServer.IsMeantBy("http://built-in"), "");
+
+            foreach (string name in new[] { "a.b-Q4", " a.b-Q4.gguf ", "\"C:\\my models\\a.b-Q4.GGUF\"", "/models/a.b-Q4.gguf" })
+                Check("built-in, name " + name, BuiltInServer.NameOf(name) == "a.b-Q4", BuiltInServer.NameOf(name));
+
+            string folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "jine-test-" + Guid.NewGuid().ToString("N"));
+            string models = System.IO.Path.Combine(folder, "models");
+            BuiltInServer.Folder = folder;
+            try
+            {
+                Check("built-in, not installed", BuiltInServer.Find() == null && LookUp("built-in", "", "auto", "a").Models == null, "");
+                string error = BuiltInServer.Prepare("a", "", 1, 1000, () => false);
+                Check("built-in, says that it is missing", error != null && error.Contains("missing"), error);
+                System.IO.Directory.CreateDirectory(System.IO.Path.Combine(folder, "llama"));
+                System.IO.File.WriteAllText(System.IO.Path.Combine(System.IO.Path.Combine(folder, "llama"), "llama-server.exe"), "");
+                Check("built-in, no models yet", BuiltInServer.Find().Count == 0 && System.IO.Directory.Exists(models), "");
+                error = BuiltInServer.Prepare("a", "", 1, 1000, () => false);
+                Check("built-in, says that the model is missing", error != null && error.Contains("no model"), error);
+                error = BuiltInServer.Prepare("<a>|\"", "x", 5, 1000, () => false);
+                Check("built-in, a name that can't be a file", error != null && error.Contains("no model"), error);
+                error = BuiltInServer.Prepare("a", "y", 4, 1000, () => false);
+                Check("built-in, older settings give way", error != null && error.Contains("changed"), error);
+                Gguf(models, "a", "model", "llama", 131072);
+                Gguf(models, "eyes", "mmproj", "clip", 0);
+                Gguf(models, "big-00001-of-00002", "model", "qwen3", 40960);
+                Gguf(models, "big-00002-of-00002", "model", "qwen3", 40960);
+                System.IO.File.WriteAllText(System.IO.Path.Combine(models, "broken.gguf"), "GG");
+                ModelLookup found = LookUp("built-in", "", "auto", "a.gguf");
+                string list = string.Join(",", found.Models.OrderBy(model => model.Name, StringComparer.Ordinal).Select(model => model.Name + " " + model.MaxContext + " " + model.CanChat).ToArray());
+                Check("built-in, models", found.Api is BuiltInApi && list == "a 131072 True,big-00001-of-00002 40960 True,broken 0 False", list);
+            }
+            finally { System.IO.Directory.Delete(folder, true); }
+        }
+
+        /// <summary>The beginning of a model file, with a list and a number in front of what the mod looks for.</summary>
+        private static void Gguf(string folder, string name, string type, string kind, int context)
+        {
+            using (var file = new System.IO.BinaryWriter(System.IO.File.Create(System.IO.Path.Combine(folder, name + ".gguf"))))
+            {
+                Action<string> text = value => { file.Write((ulong)value.Length); file.Write(value.ToCharArray()); };
+                file.Write("GGUF".ToCharArray()); file.Write(3u); file.Write(0ul); file.Write(5ul);
+                text("general.architecture"); file.Write(8u); text(kind);
+                text("general.type"); file.Write(8u); text(type);
+                text("general.tags"); file.Write(9u); file.Write(8u); file.Write(2ul); text("one"); text("two");
+                text("general.sampling.temp"); file.Write(6u); file.Write(0.8f);
+                text(kind + ".context_length"); file.Write(4u); file.Write((uint)context);
+            }
+        }
 
         private static void Prompts()
         {
@@ -562,7 +969,7 @@ namespace OllamaJine
             Check("situation is in the prompt", text.Contains("Day 12, night. 48,213 followers.\n- You feel: "), text);
             Check("mood is in the prompt", text.Contains("You feel: smitten with p-chan and clingy; wobbly, you need reassurance; worn out and snappy."), text);
             Check("no example heading without examples", !text.Contains("TEXTS YOU SENT"), "");
-            foreach (string action in new[] { "OkusuriPsyche", "OdekakeZikka", "OdekakeHospital", "Hnahaisin_2", "DarknessS1", "Unknown", "" })
+            foreach (string action in new[] { "OkusuriPsyche", "OdekakeGinga", "OdekakeHospital", "PlayMakeLove", "DarknessS1", "Unknown", "" })
                 Check("sensitive or unknown action is left out", Persona.Name(action) == null, "" + action);
 
             Func<List<KeyValuePair<int, string>>, string> lately = doings =>
@@ -575,7 +982,24 @@ namespace OllamaJine
             string days = lately(Doings(8, "OdekakeUeno").Concat(Doings(9, "OdekakeOdaiba", "Zatudan_1")).Concat(Doings(10, "OkusuriPsyche"))
                 .Concat(Doings(11, "EntameGame", "EntameGame", "Kaidan_3")).Concat(Doings(12, "PlayIchatukuTalk")).ToList());
             Check("the last days", days == "\n- What you two did lately: day 9: a date in Odaiba, a chatty stream; yesterday: playing a game, a stream about creepy internet stories; "
-                + "today: cuddling at home.", days);
+                + "today: a talk at home.", days);
+
+            foreach (string kind in new[] { "Zatudan", "Gamejikkyou", "Otakutalk", "Kaidan", "Imbouron", "PR", "Kaisetu", "Taiken", "Angel", "ASMR", "Hnahaisin", "Yamihaishin", "Darkness" })
+                Check("every stream has a name", Persona.Name(kind + "_2") != null, kind);
+            Check("the same button, but something else", Persona.Name("PlayIchatukuTalk") == "a talk at home" && Persona.Name("PlayIchatukuIchatuku") == "cuddling at home"
+                && Persona.Name("Internet2chY12").StartsWith("reading") && Persona.Name("Internet2chY45").StartsWith("writing"), "");
+            Check("vanity search and posting", Persona.Name("InternetPoketterF0Y3") == "searching for your own name online" && Persona.Name("InternetPoketterF1Y1") == "posting on Poketter", "");
+            Check("titles", Persona.TitleId("Kaidan_3") == "Kaidan3_Chou001" && Persona.TitleId("Zatudan_1") == "Zatudan1_Chouten001" && Persona.TitleId("Otakutalk_2") == "Otaktalk2_Chou001", "");
+            foreach (string action in new[] { "ASMR_1", "Yamihaishin_2", "Hnahaisin_1", "Darkness_1", "Otakutalk_4", "Kaisetu_4", "EntameGame", "" })
+                Check("no title for this", Persona.TitleId(action) == null, action);
+            string more = Persona.Fill("{doings}", new Situation
+            {
+                Language = LanguageType.EN, Day = 12, Doings = Doings(10, "Kaidan_1").Concat(Doings(11, "Kaidan_2", "PR_1")).ToList(),
+                TitleOf = id => id == "Kaidan2_Chou001" ? "The \"Red\"\nRoom" : null, Suspended = true, FirstDate = "OdekakeSibuya"
+            });
+            Check("title, first date, suspension", more == "\n- What you two did lately: day 10: a stream about creepy internet stories; yesterday: a stream about creepy internet stories "
+                + "called \"The 'Red' Room\", a sponsored stream.\n- Your first date with p-chan: a date in Sibuya.\n- Your channel is suspended because of a stream, so you can't stream tonight.", more);
+            Check("no first date yet", Persona.Fill("{doings}", new Situation { Language = LanguageType.EN, Day = 2, FirstDate = "None" }) == "", "");
         }
 
         private static List<KeyValuePair<int, string>> Doings(int day, params string[] actions)
@@ -605,10 +1029,79 @@ namespace OllamaJine
             diary("a trip to the sea", "Sleep PR_1 Sleep", "3:Event_Sea_JINE001 3:Event_Sea_JINE003", 5, 0, "2 3 4");
             diary("no trip to the sea", "Sleep PR_1 Sleep", "3:Event_Sea_JINE001 3:Event_Sea_JINE004", 5, 0, "2 3 4");
             diary("she can't sleep", "PR_1 Game Game", "2:Event_Nerarenai_Night001", 3, 1, "2 2 3");
+            diary("a day off", "Sleep Game Game", "3:Event_Rentan_Comeback001", 4, 2, "2 4 4");
+            diary("a day off, and nothing has happened since", "Sleep", "3:Event_Rentan_Comeback001", 4, 0, "2");
+            diary("the second day off", "Game", "2:Event_Rentan_Comeback001", 3, 1, "3");
+            diary("a day off, and then she can't sleep", "Sleep Game Game", "3:Event_Rentan_Comeback001 3:Event_Nerarenai_Night001", 4, 1, "2 3 4");
+            diary("she can't sleep after a day off, and nothing has happened since", "Sleep", "3:Event_Rentan_Comeback001 3:Event_Nerarenai_Night001", 3, 3, "2");
             diary("unknown gap", "Game", "", 3, 1, "unknown");
             var typed = new List<ChatLine> { new ChatLine { Day = 2, Text = "Event_Okiru_Night001", Source = "Event_Okiru_Night001", Typed = true } };
             Check("diary: the player can't fake an event", Diary.Days(new[] { "Game" }, action => 1, typed, 2, 1) != null, "");
             diary("wrong part of the day", "Game", "", 2, 2, "unknown");
+        }
+
+        // ---- StreamTalk ----
+
+        private static void Streams()
+        {
+            foreach (string free in new[] { "Zatudan_Level1", "Gamejikkyou_Level4", "ASMR_Level2", "Otakutalk_Level3", "PR_Level4" })
+                Check("the model may write in " + free, StreamTalk.FreeStream("Netatip_" + free) == free.Replace("Level", ""), StreamTalk.FreeStream("Netatip_" + free));
+            foreach (string scripted in new[] { "Netatip_Zatudan_Level5", "Netatip_ASMR_Level3", "Netatip_Otakutalk_Level4", "Netatip_Kaisetu_Level4", "Netatip_Hnahaisin_Level1",
+                "Netatip_Yamihaishin_Level2", "Netatip_Darkness_Level1", "Netatip_Angel_Level1", "Haishin_Day0", "haishin_horror_day1", "Ending_Happy", "TestScenario", "Netatip_Neu_Level1" })
+                Check("nothing changes in " + scripted, StreamTalk.FreeStream(scripted) == null, StreamTalk.FreeStream(scripted));
+
+            Tongue english = Tongue.Of(LanguageType.EN), japanese = Tongue.Of(LanguageType.JP);
+            string viewers = StreamTalk.Viewers(english, "Taiken_1", "I \"tried\"\n it", 12345, new[] { "so\n cute", null, "" });
+            Check("viewers' prompt", viewers.Contains("a stream where she tried something new called \"I 'tried' it\"") && viewers.Contains("12,345") && viewers.EndsWith("style:\nso cute")
+                && viewers.IndexOf('{') < 0, viewers);
+            string first = StreamTalk.AskViewers(english, (string)null, 1), later = StreamTalk.AskViewers(english, "Hey<br>you\nnerds", 3);
+            Check("the stream begins", first.EndsWith("Write 1 comment.") && !first.Contains("says:"), first);
+            Check("viewers react", later == "KAngel says: \"Hey you nerds\"\n\nWrite 3 comments.", later);
+
+            var before = new[] { new Exchange { Comment = "a", Answer = "b" } };
+            List<Message> question = StreamTalk.Question(english, "Taiken_1", "T", new[] { "one\ntwo", "three" }, before, "hello");
+            Check("the player's comment comes last", string.Join(",", question.Select(message => message.Role)) == "system,user,assistant,user" && question[3].Content == "hello", "");
+            Check("what she has said", question[0].Content.EndsWith("on air: \"one two three\"") && question[0].Content.Contains("a stream where you tried")
+                && question[0].Content.IndexOf('{') < 0, question[0].Content);
+            for (int i = 0; i < 50; i++) question.Insert(1, new Message(i % 2 == 0 ? "assistant" : "user", new string('x', 400)));
+            StreamTalk.Shorten(question, 1500);
+            Check("a long talk gets shorter", question.Count < 20 && question.Count % 2 == 0 && question[0].Role == "system" && question[1].Role == "user"
+                && question[question.Count - 1].Content == "hello", question.Count + "");
+
+            Action<string, int, string> wrap = (text, width, want) => Check("wrap " + Json.Quote(text), StreamTalk.Wrap(text, width) == want, Json.Quote(StreamTalk.Wrap(text, width)));
+            wrap("short", 10, "short");
+            wrap("exactly 10", 10, "exactly 10");
+            wrap("one two three four", 10, "one two\nthree four");
+            wrap("abcdefghijklmnop", 10, "abcdefghij\nklmnop");
+            wrap("あいうえおか、きくけこさしすせ", 10, "あいうえおか、\nきくけこさしすせ");
+            wrap("あいうえおかきくけこさし", 10, "あいうえおかきくけこ\nさし");
+            wrap("123456789\ud83d\ude00abc", 10, "123456789\n\ud83d\ude00abc");
+            wrap("a\nb c", 10, "a\nb c");
+            wrap("", 10, "");
+
+            foreach (Tongue tongue in new[] { english, japanese })
+            {
+                string note = StreamTalk.Note(tongue, new Exchange { Comment = "hello there", Answer = new string('w', 90) });
+                Check("a note fits into JINE", note.Split('\n').All(line => line.Length <= 40), note);
+                Check("a note can be read again", StreamTalk.ReadNote(note).StartsWith("(While Ame was live, her partner wrote in the stream chat: \"hello there\" Ame answered on air: \"www"), StreamTalk.ReadNote(note));
+            }
+            foreach (string other in new[] { null, "", "▶ live", "hello", "▶ lively\nx", "▶ live\nsomebody: x\nKAngel: y", "▶ live\np-chan: x" }) Check("not a note", StreamTalk.ReadNote(other) == null, other);
+
+            foreach (LanguageType language in Enum.GetValues(typeof(LanguageType)))
+            {
+                List<string> said = new ReplyReader(language, 2, 60).Feed(Tongue.Of(language).Angel + ": \u304A\u306F\u3088\n");
+                Check("her streamer name is not a part of what she says, " + language, string.Join("|", said) == "\u304A\u306F\u3088", string.Join("|", said));
+            }
+
+            var onlyStream = new Chapter(0);
+            onlyStream.Lines.Add(new ChatLine { Day = 3, IsNote = true, FromStream = true, Text = "(...)", Source = "x" });
+            Check("a day with nothing but the stream gets a note too", new Memories("none").Missing(new[] { onlyStream }).Count == 1, "");
+            onlyStream.Lines[0].FromStream = false;
+            Check("but not one with nothing but a summary", new Memories("none").Missing(new[] { onlyStream }).Count == 0, "");
+
+            var spoken = new ReplyReader(LanguageType.EN, 2, 60);
+            List<string> lines = spoken.Feed("KAngel: \"I'm SO happy, Nerd!\"\nIt's fine.\nMore\n");
+            Check("what she says on air keeps its spelling", string.Join("|", lines) == "I'm SO happy, Nerd!|It's fine." && spoken.Full, string.Join("|", lines));
         }
 
         private static void Check(string name, bool ok, string detail)

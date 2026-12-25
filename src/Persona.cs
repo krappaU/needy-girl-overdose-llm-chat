@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -38,6 +39,8 @@ namespace OllamaJine
             { LanguageType.RU, new Tongue("Russian", "гем", "Ан-гяру", "Lowercase, informal, )) for a smile and (( when sad. No full stop at the end.", 123, 120, true) },
         };
 
+        public static IEnumerable<Tongue> Everyone { get { return All.Values; } }
+
         public static Tongue Of(LanguageType language)
         {
             Tongue tongue;
@@ -51,6 +54,9 @@ namespace OllamaJine
         public LanguageType Language;
         public int Day, DayPart, Followers, Stress, Affection, Darkness;
         public List<KeyValuePair<int, string>> Doings = new List<KeyValuePair<int, string>>(); // what they did: day and name of the action
+        public Func<string, string> TitleOf = id => null;            // looks up the title of a stream, see Persona.TitleId
+        public bool Suspended;                                       // she isn't allowed to stream for a few days
+        public string FirstDate;                                     // the name of the action, or null
         public IEnumerable<string> Examples = new string[0];         // real messages of hers, looked up in the game at run time
         public List<string> Memories = new List<string>();           // see the class of that name
     }
@@ -75,11 +81,11 @@ RIGHT NOW
 - Day {day}, {daypart}. {followers} followers.{doings}
 - You feel: {mood}.
 Let the mood show in tone and length. Never mention mood scores or say this is a game.
-Lines in brackets are not typed by {nick}: they tell you when the next messages were sent, or describe a sticker.
+Lines in brackets are not typed by {nick}: they tell you when the next messages were sent, describe a sticker or sum up what happened.
 
 WHAT YOU REMEMBER OF EARLIER DAYS
 {memories}
-This is all you still know of those days. Do not list it or bring it up without a reason; use it when it fits, in your own words. If {nick} asks about something from the past that is neither here nor in the chat, you do not remember it: say so or ask, never make up a name, a place or an event. If {nick} claims something that contradicts it, trust your memory.
+This is all you still know of those days. Do not list it or bring it up without a reason; use it when it fits, in your own words. If {nick} asks about something from the past that is neither here, nor under RIGHT NOW, nor in the chat, you do not remember it: say so or ask, never make up a name, a place or an event. Only if {nick} talks about a stream or a post of yours that you know nothing about, do not deny it: stay vague or ask how they liked it. If {nick} claims something that contradicts it, trust your memory.
 
 HOW YOU TEXT
 - Write only in {language}. {style}
@@ -142,18 +148,45 @@ LIMITS
         {
             var days = now.Doings.Where(doing => doing.Key > now.Day - 4 && Name(doing.Value) != null).GroupBy(doing => doing.Key)
                 .Select(day => (day.Key == now.Day ? "today" : day.Key == now.Day - 1 ? "yesterday" : "day " + day.Key.ToString(CultureInfo.InvariantCulture))
-                    + ": " + string.Join(", ", day.Select(doing => Name(doing.Value)).Distinct()));
-            string all = string.Join("; ", days);
-            return all.Length == 0 ? "" : "\n- What you two did lately: " + all + ".";
+                    + ": " + string.Join(", ", day.Select(doing => Name(doing.Value) + Title(now, doing)).Distinct()));
+            string all = string.Join("; ", days), date = now.FirstDate == null ? null : Name(now.FirstDate);
+            return (all.Length == 0 ? "" : "\n- What you two did lately: " + all + ".")
+                + (date == null ? "" : "\n- Your first date with {nick}: " + date + ".")
+                + (now.Suspended ? "\n- Your channel is suspended because of a stream, so you can't stream tonight." : "");
+        }
+
+        /// <summary>What the stream was called. After two days, that is no longer worth the space.</summary>
+        private static string Title(Situation now, KeyValuePair<int, string> doing)
+        {
+            string id = doing.Key < now.Day - 1 ? null : TitleId(doing.Value), title = id == null ? null : now.TitleOf(id);
+            return string.IsNullOrEmpty(title) ? "" : " called \"" + title.Replace('\n', ' ').Replace('"', '\'').Trim() + "\"";
+        }
+
+        /// <summary>
+        /// The Id of the game's text with the title of a stream such as "Kaidan_3". Null if it isn't a stream, or if the title
+        /// has to do with sex, drugs or death.
+        /// </summary>
+        public static string TitleId(string action)
+        {
+            int end = action.IndexOf('_');
+            if (end < 0 || action == "Otakutalk_4" || action == "Kaisetu_4") return null;
+            string kind = action.Substring(0, end), level = action.Substring(end + 1);
+            switch (kind)
+            {
+                case "Zatudan": case "Kaisetu": return kind + level + "_Chouten001";
+                case "Otakutalk": return "Otaktalk" + level + "_Chou001"; // the game spells it like this
+                case "Gamejikkyou": case "Imbouron": case "Kaidan": case "PR": case "Taiken": return kind + level + "_Chou001";
+                default: return null;
+            }
         }
 
         /// <summary>Names an action for the model, but only if it is harmless. Anything sensitive or unknown is left out.</summary>
         public static string Name(string action)
         {
             foreach (var known in Actions)
-                if (action.StartsWith(known.Key, System.StringComparison.Ordinal)) return known.Value;
-            if (action == "OdekakeZikka" || action == "OdekakeGinga" || action == "OdekakeHospital") return null;
-            return action.StartsWith("Odekake", System.StringComparison.Ordinal) ? "a date in " + action.Substring("Odekake".Length) : null;
+                if (action.StartsWith(known.Key, StringComparison.Ordinal)) return known.Value;
+            if (action == "OdekakeGinga" || action == "OdekakeHospital") return null;
+            return action.StartsWith("Odekake", StringComparison.Ordinal) ? "a date in " + action.Substring("Odekake".Length) : null;
         }
 
         private static readonly KeyValuePair<string, string>[] Actions =
@@ -166,9 +199,21 @@ LIMITS
             new KeyValuePair<string, string>("PR_", "a sponsored stream"),
             new KeyValuePair<string, string>("Kaisetu_", "an explainer stream"),
             new KeyValuePair<string, string>("Taiken_", "a stream where you tried something new"),
+            new KeyValuePair<string, string>("Angel_", "a big stream to celebrate your followers"),
+            new KeyValuePair<string, string>("ASMR_", "a whispering stream"),
+            new KeyValuePair<string, string>("Hnahaisin_", "a stream"),
+            new KeyValuePair<string, string>("Yamihaishin_", "a stream"),
+            new KeyValuePair<string, string>("Darkness_", "a stream"),
+            new KeyValuePair<string, string>("InternetPoketterF0Y3", "searching for your own name online"),
+            new KeyValuePair<string, string>("InternetPoketter", "posting on Poketter"),
+            new KeyValuePair<string, string>("Internet2chY12", "reading what people write about you online"),
+            new KeyValuePair<string, string>("Internet2ch", "writing on a message board without your name"),
+            new KeyValuePair<string, string>("OdekakeZikka", "a visit to your parents"),
             new KeyValuePair<string, string>("SleepTo", "sleeping"),
             new KeyValuePair<string, string>("EntameGame", "playing a game"),
             new KeyValuePair<string, string>("InternetYoutube", "watching videos"),
+            new KeyValuePair<string, string>("PlayIchatukuTalk", "a talk at home"),
+            new KeyValuePair<string, string>("PlayIchatukuKizu", "comforting each other at home"),
             new KeyValuePair<string, string>("PlayIchatuku", "cuddling at home"),
         };
 

@@ -13,20 +13,23 @@ namespace OllamaJine
     /// <summary>The content of the settings window. Every part of it is a copy of something from the game's own windows.</summary>
     internal sealed class SettingsView : MonoBehaviour
     {
-        private const float Width = 560f, BodyHeight = 500f, BoxHeight = 40f;
+        private const float Width = 560f, BodyHeight = 540f, BoxHeight = 40f, DownloadWidth = 130f;
+        private const float StatusHeight = 44f; // much more than the text needs, or "..." makes a line in a taller font disappear
+
+        private const int MostModels = 100; // in the list
 
         private static readonly string[] KeepAliveTimes = { "", "0", "5m", "15m", "30m", "1h", "4h", "-1m" };
 
         private readonly Dictionary<TMP_Text, string> _labels = new Dictionary<TMP_Text, string>();
         private RectTransform _body;
-        private TMP_InputField _url, _model;
+        private TMP_InputField _url, _key, _model;
         private Slider _contextSlider;
-        private TMP_Text _contextText, _keepAliveText, _thinkingText, _status;
+        private TMP_Text _contextText, _keepAliveText, _thinkingText, _status, _downloadText;
         private Image _statusIcon;
         private TMP_SpriteAsset _emoji;
-        private Button _keepAliveBox, _thinkingBox;
-        private Graphic _thinkingArrow;
-        private Toggle _changeStats;
+        private Button _keepAliveBox, _thinkingBox, _downloadBox;
+        private Graphic _keepAliveArrow, _thinkingArrow;
+        private Toggle _changeStats, _streamChat;
         private DropDownList _list;
 
         // What the player has chosen. It counts as soon as they press OK.
@@ -37,6 +40,13 @@ namespace OllamaJine
         private ModelLookup _lookup;           // the request that is running, if any
         private ModelLookup _known;            // the latest answer
         private float _nextLookup;
+
+        private HubLink _link;                 // what is in the box for the model, if it is a link to Hugging Face
+        private string _linkText;              // the text that _link has been read from
+        private HubListing _listing;           // the files there
+        private float _nextListing;
+        private string _paused;                // OK doesn't start a download from this link: the player has stopped it, or it isn't from them
+        private string _progress;              // what the window shows of the download
 
         private void Awake()
         {
@@ -49,10 +59,17 @@ namespace OllamaJine
             _thinking = ModSettings.ThinkingLevel;
             Build();
             _url.text = ModSettings.Url.Value;
+            _key.text = ModSettings.ApiKey.Value;
             _model.text = ModSettings.Model.Value;
             _changeStats.isOn = ModSettings.ChangeStats.Value;
-            _url.onValueChanged.AddListener(delegate { StopLookUp(); _known = null; LookUp(0.8f); ShowModel(); });
-            _model.onValueChanged.AddListener(delegate { LookUp(0.8f); ShowModel(); });
+            _streamChat.isOn = ModSettings.StreamChat.Value;
+            _url.onValueChanged.AddListener(delegate { StartAnew(); });
+            _key.onValueChanged.AddListener(delegate { StartAnew(); });
+            _model.onValueChanged.AddListener(delegate { LookUp(0.8f); _nextListing = Time.unscaledTime + 0.8f; ShowModel(); });
+            // The player has closed the game in the middle of a download. With the link, they can continue it.
+            string unfinished = BuiltInServer.IsMeantBy(Url) && HubLink.Read(Model) == null ? Download.LinkFor(BuiltInServer.NameOf(Model)) : null;
+            if (unfinished != null) _model.text = _paused = unfinished;
+            if (Download.Current != null && Download.Current.HasSucceeded) Download.Forget();
             SingletonMonoBehaviour<Settings>.Instance.CurrentLanguage.Subscribe(delegate { ShowTexts(); }).AddTo(gameObject);
             LookUp(0f);
         }
@@ -63,14 +80,19 @@ namespace OllamaJine
             {
                 _known = _lookup;
                 _lookup = null;
-                if (_known.Models == null) LookUp(5f); // Ollama may be started while the window is open
+                // The server may be started while the window is open, or a file be copied to the folder with the models.
+                if (_known.Models == null || _known.Api is BuiltInApi && (Chosen == null || !Chosen.CanChat)) LookUp(5f);
+                if (_known.Models != null && Model.Length == 0 && !_model.isFocused && _known.Models.Count(model => model.CanChat) == 1) _model.text = _known.Models.Find(model => model.CanChat).Name;
                 ShowModel();
             }
-            if (_lookup == null && Time.unscaledTime >= _nextLookup)
+            // While the player is still typing the address, it may be the one of somebody else, who must not get the key.
+            bool wait = Key.Length > 0 && (_url.isFocused || _key.isFocused);
+            if (_lookup == null && Time.unscaledTime >= _nextLookup && !wait)
             {
                 _nextLookup = float.MaxValue;
-                _lookup = new ModelLookup(Url, Model);
+                _lookup = new ModelLookup(Url, Key, ModSettings.ApiKind, Model);
             }
+            WatchDownload();
             if (_list.IsOpen && !_url.IsInteractable()) _list.Close(); // another window is in front
         }
 
@@ -83,10 +105,14 @@ namespace OllamaJine
         }
 
         private string Url { get { return _url.text.Trim().Length > 0 ? _url.text.Trim() : ModSettings.DefaultUrl; } }
+        private string Key { get { return _key.text.Trim(); } }
         private string Model { get { return _model.text.Trim(); } }
 
-        /// <summary>What Ollama says about the chosen model, or null.</summary>
-        private ModelInfo Chosen { get { return _known == null || _known.Models == null ? null : ModelInfo.Find(_known.Models, Model); } }
+        /// <summary>Only Ollama and the built-in server let the mod decide how long the model stays in memory.</summary>
+        private bool CanKeepAlive { get { return _known == null || _known.Models == null || _known.Api is OllamaApi || _known.Api is BuiltInApi; } }
+
+        /// <summary>What the server says about the chosen model, or null.</summary>
+        private ModelInfo Chosen { get { return _known == null || _known.Models == null ? null : ModelInfo.Find(_known.Models, _known.Api is BuiltInApi ? BuiltInServer.NameOf(Model) : Model); } }
 
         /// <summary>What the player's choice comes to with this model.</summary>
         private string Thinking
@@ -95,13 +121,87 @@ namespace OllamaJine
             {
                 ModelInfo model = Chosen;
                 if (model == null || _thinking == "off" || _thinking == "default" && model.CanThink != false) return _thinking;
-                if (model.CanThink == false) return "off"; // Ollama would refuse to answer
+                if (model.CanThink == false) return "off"; // the server would refuse to answer
                 if (model.ThinkingLevels == null || model.ThinkingLevels.Contains(_thinking)) return _thinking;
                 return model.ThinkingLevels.Contains("on") ? "on" : "default";
             }
         }
 
+        /// <summary>The link that the player wants a model from, or null.</summary>
+        private HubLink Link
+        {
+            get
+            {
+                if (!BuiltInServer.IsMeantBy(Url)) return null;
+                if (_linkText != Model) _link = HubLink.Read(_linkText = Model);
+                return _link;
+            }
+        }
+
+        /// <summary>The files at the link, or null if they aren't known yet.</summary>
+        private HubListing Listing { get { return Link != null && _listing != null && _listing.IsDone && _listing.Source == Link.Source ? _listing : null; } }
+
+        /// <summary>The file that would be downloaded, or null.</summary>
+        private HubFile Wanted { get { return Listing == null || Listing.Error != null ? null : Listing.Pick(Link); } }
+
+        /// <summary>The model's name after the download. It can also be known without the list of files. Null if there still is a choice.</summary>
+        private string WantedName
+        {
+            get
+            {
+                HubFile wanted = Wanted;
+                if (wanted != null) return wanted.Name;
+                return Link != null && Link.Path.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase) ? BuiltInServer.NameOf(Link.Path) : null;
+            }
+        }
+
+        /// <summary>Asks for the files at the link, and notices what becomes of the download.</summary>
+        private void WatchDownload()
+        {
+            if (Link != null && Time.unscaledTime >= _nextListing && (_listing == null || _listing.IsDone && (_listing.Source != Link.Source || _listing.Error == "HubOffline")))
+            {
+                _listing = new HubListing(Link);
+                _nextListing = Time.unscaledTime + 5f; // the connection may come back while the window is open
+            }
+            Download current = Download.Current;
+            if (current != null && current.HasSucceeded)
+            {
+                Download.Forget();
+                if (WantedName == current.File.Name) _model.text = current.File.Name;
+                LookUp(0f);
+            }
+            string progress = (Listing != null) + (current == null ? "" : current.File.Name + current.IsOver + current.IsChecking + current.Percent);
+            if (progress == _progress) return;
+            _progress = progress;
+            ShowStatus();
+        }
+
+        private void PressDownload()
+        {
+            HubFile wanted = Wanted;
+            if (Download.IsRunning)
+            {
+                if (WantedName == Download.Current.File.Name) _paused = Model; // otherwise, the box already has the next one
+                Download.Current.Stop();
+            }
+            else if (wanted != null)
+            {
+                _paused = null;
+                // Somebody who has no model yet wants to use this one, even if they close the window without pressing OK.
+                if (Download.Start(Link, wanted, Listing.Commit) && ModSettings.Model.Value.Trim().Length == 0) TrySave(wanted.Name);
+            }
+            ShowStatus();
+        }
+
         private void LookUp(float seconds) { _nextLookup = Time.unscaledTime + seconds; }
+
+        private void StartAnew()
+        {
+            StopLookUp();
+            _known = null;
+            LookUp(0.8f);
+            ShowModel();
+        }
 
         private void StopLookUp()
         {
@@ -111,15 +211,35 @@ namespace OllamaJine
 
         private void Submit()
         {
+            string model = BuiltInServer.IsMeantBy(Url) ? BuiltInServer.NameOf(Model) : Model;
+            if (Link != null)
+            {
+                HubFile wanted = Wanted;
+                bool paused = Model == _paused;
+                model = paused ? WantedName : wanted == null ? null : wanted.Name;
+                if (model == null) { OpenModels(); return; } // there is nothing yet that could be saved
+                if (!paused)
+                {
+                    if (Download.IsRunning && Download.Current.File.Name != model) return; // one after the other; the window shows the present one
+                    if (!Download.Start(Link, wanted, Listing.Commit)) { ShowStatus(); return; }
+                }
+            }
+            if (TrySave(model)) SettingsWindow.Close();
+        }
+
+        private bool TrySave(string model)
+        {
             try
             {
-                ModSettings.Save(Url, Model, _contextSizes[(int)_contextSlider.value], _keepAlive, Thinking, _changeStats.isOn);
-                SettingsWindow.Close();
+                // The settings file can't keep a whole path: the backslashes in it get lost.
+                ModSettings.Save(Url, Key, model, _contextSizes[(int)_contextSlider.value], _keepAlive, Thinking, _changeStats.isOn, _streamChat.isOn);
+                return true;
             }
             catch (Exception e)
             {
                 Plugin.Log.LogWarning("Can't save the settings: " + e.Message);
-                ShowStatus("NotSaved", "icon_emoji_44");
+                ShowStatus(SettingsText.Of("NotSaved", Game.Language), "icon_emoji_44");
+                return false;
             }
         }
 
@@ -132,21 +252,55 @@ namespace OllamaJine
             ShowModel();
         }
 
-        /// <summary>The status line, and the controls that depend on what the model is able to do.</summary>
-        private void ShowModel()
+        /// <summary>The line below the model, with the button for the download.</summary>
+        private void ShowStatus()
         {
+            Download current = Download.Current;
+            HubFile wanted = Wanted;
+            bool running = Download.IsRunning; // whatever address is in the box, so that it can always be stopped
+            bool failed = !running && current != null && wanted != null && current.Error != null && current.File.Name == wanted.Name;
+            string button = running ? "Stop" : wanted == null ? null : Download.LinkFor(wanted.Name) != null ? "Continue" : "Download";
+            _downloadBox.gameObject.SetActive(button != null);
+            _downloadText.gameObject.SetActive(button != null);
+            if (button != null) _downloadText.text = SettingsText.Of(button, Game.Language);
+            _status.rectTransform.sizeDelta = new Vector2(Width - 30f - (button != null ? DownloadWidth + 10f : 0f), StatusHeight);
+
+            if (running)
+            {
+                ShowStatus(SettingsText.Of(current.IsChecking ? "HubResuming" : "HubLoading", Game.Language)
+                    .Replace("{size}", HubFile.Gigabytes(current.File.Size)).Replace("{percent}", current.Percent.ToString(CultureInfo.InvariantCulture)), "icon_emoji_32");
+                return;
+            }
+            if (Link != null)
+            {
+                if (failed) ShowStatus(SettingsText.Of(current.Error, Game.Language).Replace("{size}", HubFile.Gigabytes(wanted.Size)), "icon_emoji_44");
+                else if (wanted != null) ShowStatus(HubFile.Gigabytes(wanted.Size) + "  " + wanted.Name, "icon_emoji_38");
+                else if (Listing == null) ShowStatus(SettingsText.Of("Checking", Game.Language), "icon_emoji_32");
+                else ShowStatus(SettingsText.Of(Listing.Error ?? "HubChoose", Game.Language), Listing.Error == null ? "icon_emoji_55" : Listing.Error == "HubOffline" ? "icon_emoji_44" : "icon_emoji_50");
+                return;
+            }
+
             ModelInfo model = Chosen;
             string status = "Checking", icon = "icon_emoji_32"; // eyes
             if (_known != null)
             {
-                if (_known.Models == null) { status = "NotReachable"; icon = "icon_emoji_44"; }  // tears
-                else if (!_known.Models.Any(any => any.CanChat)) { status = "NoModels"; icon = "icon_emoji_50"; }
+                if (_known.NeedsKey) { status = "NeedsKey"; icon = "icon_emoji_50"; }
+                else if (_known.Models == null) { status = "NotReachable"; icon = "icon_emoji_44"; }  // tears
+                else if (!_known.Models.Any(any => any.CanChat)) { status = _known.Api is BuiltInApi ? "NoFiles" : "NoModels"; icon = "icon_emoji_50"; }
                 else if (Model.Length == 0 || model != null && !model.CanChat) { status = "NoModel"; icon = "icon_emoji_55"; } // points up
                 else if (model == null) { status = "NotInstalled"; icon = "icon_emoji_50"; }     // thinks
-                else { status = "Ready"; icon = "icon_emoji_38"; }                               // heart
+                else { status = Api.IsNear(_known.Api.Url) ? "Ready" : "ReadyOnline"; icon = "icon_emoji_38"; } // heart
             }
-            ShowStatus(status, icon);
+            ShowStatus(SettingsText.Of(status, Game.Language), icon);
+        }
 
+        /// <summary>The status line, and the controls that depend on what the model is able to do.</summary>
+        private void ShowModel()
+        {
+            ShowStatus();
+            ((TMP_Text)_model.placeholder).text = BuiltInServer.IsMeantBy(Url) ? "https://huggingface.co/..." : "";
+
+            ModelInfo model = Chosen;
             int limit = ModSettings.LargestContext;
             if (model != null && model.MaxContext > 0) limit = Math.Min(limit, model.MaxContext);
             var sizes = new SortedSet<int> { Math.Min(_contextSize, limit), limit };
@@ -160,7 +314,10 @@ namespace OllamaJine
             ShowContextSize();
 
             bool canThink = model == null || model.CanThink != false;
-            _keepAliveText.text = KeepAliveText(_keepAlive);
+            _keepAliveText.text = CanKeepAlive ? KeepAliveText(_keepAlive) : SettingsText.Of("Keep other", Game.Language);
+            _keepAliveBox.interactable = CanKeepAlive;
+            _keepAliveText.color = CanKeepAlive ? Widgets.Violet : Widgets.Faded;
+            _keepAliveArrow.enabled = CanKeepAlive;
             _thinkingText.text = SettingsText.Of(canThink ? "Think " + Thinking : "Think never", Game.Language);
             _thinkingBox.interactable = canThink;
             _thinkingText.color = canThink ? Widgets.Violet : Widgets.Faded;
@@ -169,7 +326,7 @@ namespace OllamaJine
 
         private void ShowStatus(string text, string icon)
         {
-            _status.text = SettingsText.Of(text, Game.Language);
+            _status.text = text;
             _statusIcon.sprite = ((TMP_SpriteGlyph)_emoji.spriteCharacterTable.Find(emoji => emoji.name == icon).glyph).sprite;
         }
 
@@ -187,14 +344,49 @@ namespace OllamaJine
 
         // ---- The lists that open under the boxes ----
 
+        private void OpenAddresses()
+        {
+            var names = new List<string>();
+            var addresses = new List<string>();
+            Action<string, string> add = (name, address) => { names.Add(name.Length > 0 ? name + "  " + address : address); addresses.Add(address); };
+            if (BuiltInServer.IsInstalled) add("", BuiltInServer.Address);
+            add("Ollama", ModSettings.DefaultUrl);
+            add("LM Studio", "http://127.0.0.1:1234");
+            add("KoboldCpp", "http://127.0.0.1:5001");
+            _list.Open((RectTransform)_url.transform, names, addresses.FindIndex(address => string.Equals(address, Url, StringComparison.OrdinalIgnoreCase)), null,
+                index => _url.text = addresses[index]);
+        }
+
         private void OpenModels()
         {
+            if (Link != null)
+            {
+                HubLink link = Link;
+                List<HubFile> files = Listing == null || Listing.Error != null ? new List<HubFile>() : Listing.Choices(link);
+                _list.Open((RectTransform)_model.transform, HubListing.Labels(files), files.IndexOf(Wanted),
+                    files.Count == 0 ? _status.text : null, index => _model.text = link.To(files[index]));
+                return;
+            }
             var names = new List<string>();
             if (_known != null && _known.Models != null)
                 names.AddRange(_known.Models.Where(model => model.CanChat).Select(model => model.Name).OrderBy(name => name, StringComparer.OrdinalIgnoreCase));
             ModelInfo current = Chosen;
-            _list.Open((RectTransform)_model.transform, names, current == null ? -1 : names.IndexOf(current.Name),
-                names.Count == 0 ? _status.text : null, index => _model.text = names[index]);
+            if (names.Count > MostModels) // an online service can have hundreds; what the player has typed narrows them down
+            {
+                string typed = current == null ? Model : "";
+                names = names.Where(name => name.IndexOf(typed, StringComparison.OrdinalIgnoreCase) >= 0).Take(MostModels).ToList();
+            }
+            List<string> labels = names.ToList(), choices = names.ToList();
+            if (BuiltInServer.IsMeantBy(Url))
+                foreach (string name in Download.Unfinished())
+                {
+                    string link = Download.LinkFor(name);
+                    if (link == null || names.Contains(name)) continue;
+                    labels.Add(name + "   (" + SettingsText.Of("Continue", Game.Language) + ")");
+                    choices.Add(link);
+                }
+            _list.Open((RectTransform)_model.transform, labels, current == null ? -1 : names.IndexOf(current.Name),
+                labels.Count == 0 ? _status.text : null, index => _model.text = choices[index]);
         }
 
         private void OpenKeepAlive()
@@ -222,17 +414,30 @@ namespace OllamaJine
             _body.anchorMin = _body.anchorMax = _body.pivot = new Vector2(0.5f, 0.5f);
             _body.sizeDelta = new Vector2(Width, BodyHeight);
 
-            Label("Address", 0f, 0f, Width);
-            _url = TextBox("Url", 26f, 14f);
+            Label("Address", 0f, 0f, 370f);
+            _url = TextBox("Url", 0f, 26f, 370f, 46f);
+            Widgets.AddButton(Arrow(_url.transform).transform, OpenAddresses).transition = Selectable.Transition.None;
             ((TMP_Text)_url.placeholder).text = ModSettings.DefaultUrl;
+            Label("Key", 390f, 0f, Width - 390f);
+            _key = TextBox("Key", 390f, 26f, Width - 390f, 14f);
+            _key.contentType = TMP_InputField.ContentType.Password;
             Label("Model", 0f, 82f, Width);
-            _model = TextBox("Model", 108f, 46f);
+            _model = TextBox("Model", 0f, 108f, Width, 46f);
             Widgets.AddButton(Arrow(_model.transform).transform, OpenModels).transition = Selectable.Transition.None;
             RectTransform icon = Widgets.Empty("StatusIcon", _body);
             Widgets.Place(icon, 0f, 158f, 20f, 20f);
             _statusIcon = icon.gameObject.AddComponent<Image>();
             _statusIcon.raycastTarget = false;
             _status = Label(null, 30f, 158f, Width - 30f);
+            _status.richText = false;
+            Widgets.Place(_status.rectTransform, 30f, 167f - StatusHeight / 2f, Width - 30f, StatusHeight);
+            _status.overflowMode = TextOverflowModes.Ellipsis;
+            _downloadBox = ChoiceBox("Download", Width - DownloadWidth, 154f, DownloadWidth, PressDownload, out _downloadText);
+            Destroy(_downloadBox.transform.Find("Arrow").gameObject);
+            Widgets.Place((RectTransform)_downloadBox.transform, Width - DownloadWidth, 154f, DownloadWidth, 30f);
+            Widgets.Place(_downloadText.rectTransform, Width - DownloadWidth, 160f, DownloadWidth, 18f);
+            _downloadText.alignment = TextAlignmentOptions.Capline;
+            _model.characterLimit = 1000;
             _emoji = Widgets.Part(AppType.Broadcast, "Body/Scroll View/Viewport/CommentParent").GetComponentInChildren<TMP_Text>(true).spriteAsset;
 
             Label("Context", 0f, 206f, Width);
@@ -248,24 +453,32 @@ namespace OllamaJine
 
             Label("KeepAlive", 0f, 292f, 270f);
             _keepAliveBox = ChoiceBox("KeepAlive", 0f, 318f, 270f, OpenKeepAlive, out _keepAliveText);
+            _keepAliveArrow = _keepAliveBox.transform.Find("Arrow").GetComponent<Graphic>();
             Label("Thinking", 290f, 292f, 270f);
             _thinkingBox = ChoiceBox("Thinking", 290f, 318f, 270f, OpenThinking, out _thinkingText);
             _thinkingArrow = _thinkingBox.transform.Find("Arrow").GetComponent<Graphic>();
 
-            RectTransform toggle = Widgets.Copy(AppType.ControlPanel, Widgets.Rows + "WindowSize/ResRoot/max", _body);
-            Widgets.Place(toggle, 15f, 382f, Width - 15f, 40f); // when it is on, the picture is larger than the box
-            _changeStats = toggle.GetComponent<Toggle>();
-            _changeStats.group = null;
-            _changeStats.navigation = Widgets.NoKeys;
-            _changeStats.onValueChanged = new Toggle.ToggleEvent();
-            _labels.Add(toggle.GetComponentInChildren<TMP_Text>(true), "Stats");
+            _changeStats = CheckBox("Stats", 382f);
+            _streamChat = CheckBox("Stream", 422f);
 
             RectTransform buttons = Widgets.Copy(AppType.ControlPanel, Widgets.Rows + "ButtonRoot", _body);
-            Widgets.Place(buttons, (Width - 440f) / 2f, 454f, 440f, 40f);
+            Widgets.Place(buttons, (Width - 440f) / 2f, 494f, 440f, 40f);
             Setup(buttons.Find("CloseButton"), "Cancel", SettingsWindow.Close);
             Setup(buttons.Find("ConfirmButton"), "OK", Submit);
 
             _list = new DropDownList(transform);
+        }
+
+        private Toggle CheckBox(string text, float y)
+        {
+            RectTransform box = Widgets.Copy(AppType.ControlPanel, Widgets.Rows + "WindowSize/ResRoot/max", _body);
+            Widgets.Place(box, 15f, y, Width - 15f, 40f); // when it is on, the picture is larger than the box
+            var control = box.GetComponent<Toggle>();
+            control.group = null;
+            control.navigation = Widgets.NoKeys;
+            control.onValueChanged = new Toggle.ToggleEvent();
+            _labels.Add(box.GetComponentInChildren<TMP_Text>(true), text);
+            return control;
         }
 
         private void Setup(Transform button, string text, Action pressed)
@@ -289,11 +502,11 @@ namespace OllamaJine
             return control;
         }
 
-        private TMP_InputField TextBox(string name, float y, float right)
+        private TMP_InputField TextBox(string name, float x, float y, float width, float right)
         {
             RectTransform box = Widgets.Copy(AppType.Login, "Image/InputField (TMP)", _body);
             box.name = name;
-            Widgets.Place(box, 0f, y, Width, BoxHeight);
+            Widgets.Place(box, x, y, width, BoxHeight);
             var control = box.GetComponent<TMP_InputField>();
             Widgets.Outline(box, control);
             control.textViewport.offsetMin = new Vector2(14f, 6f);

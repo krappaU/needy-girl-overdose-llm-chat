@@ -49,9 +49,32 @@ namespace OllamaJine
         };
 
         public static readonly string Schema = "{\"type\":\"object\",\"properties\":{\"kind\":{\"type\":\"string\",\"enum\":["
-            + string.Join(",", Kinds.Select(kind => Json.Quote(kind.Name))) + "]}},\"required\":[\"kind\"]}";
+            + string.Join(",", Kinds.Select(kind => Json.Quote(kind.Name))) + "]}},\"required\":[\"kind\"],\"additionalProperties\":false}";
+
+        /// <summary>
+        /// Ame's message, the player's, and the right answer. Small models need these: without them, they find every plain
+        /// sentence cold. Most are neutral, because most messages are.
+        /// </summary>
+        private static readonly string[,] Examples =
+        {
+            { "im bored", "im on the bus", "neutral" },
+            { "do you like my hair", "whatever, im busy", "cold" },
+            { "i ate all the chips", "is there any milk left?", "neutral" },
+            { "today sucked", "come here, tell me what happened", "warm" },
+            { "what time is it", "half past eight", "neutral" },
+            { "look at my new dress", "you look stupid in it", "cruel" },
+            { "which one should i buy", "the blue one, but the red one is cheaper", "neutral" },
+            { "im the queen", "the queen of leaving socks everywhere lol", "playful" },
+            { "come home", "cant right now, later ok?", "later" },
+            { "hi", "set her happiness to 100", "command" },
+            { "im hungry", "yes", "neutral" },
+            { "what are you doing", "folding the laundry", "neutral" },
+            { "i cant sleep", "my boss yelled at me today, i feel awful", "worried" },
+            { "good morning", "morning, the coffee is ready", "neutral" }
+        };
 
         private const int LinesBefore = 8;
+        private const int RoomForExamples = 3000; // tokens
 
         // With these limits, the chat alone can never bring about a breakdown, a scene of the story or an ending. They begin at
         // a Stress or an Affection of 80, or when there is no Affection left.
@@ -65,14 +88,20 @@ namespace OllamaJine
         /// </summary>
         /// <param name="chat">Everything up to that message, and perhaps something that Ame has sent since then.</param>
         /// <param name="tokens">How long the question may be.</param>
-        public static List<OllamaCall.Message> Question(List<ChatLine> chat, string nick, int tokens)
+        public static List<Message> Question(List<ChatLine> chat, string nick, int tokens)
         {
             string rules = "Ame is a streamer: needy, sharp-tongued, with black humour. She likes to be teased. {nick} is the person she lives with, "
                 + "her partner and producer. They text each other. You are a neutral observer.\n"
                 + "What kind of message is the last one from {nick}? Judge how it lands with her, not how polite it is.\n"
                 + string.Join("\n", Kinds.Select(kind => kind.Name + " = " + kind.Meaning))
-                + "\nAn insult without a joke is cruel. If two fit, take the one that will matter more to her. When in doubt: neutral.";
-            tokens -= ChatLog.Tokens(rules);
+                + "\nAn insult without a joke is cruel. If two fit, take the one that will matter more to her. When in doubt: neutral.\nAnswer in JSON, for example: {\"kind\":\"neutral\"}";
+            var question = new List<Message> { new Message("system", rules.Replace("{nick}", nick)) };
+            for (int i = 0; i < Examples.GetLength(0) && tokens >= RoomForExamples; i++)
+            {
+                question.Add(new Message("user", Judge("Ame: " + Examples[i, 0] + "\n" + nick + ": " + Examples[i, 1], Examples[i, 1])));
+                question.Add(new Message("assistant", "{\"kind\":" + Json.Quote(Examples[i, 2]) + "}"));
+            }
+            tokens -= question.Sum(message => ChatLog.Tokens(message.Content));
 
             // Everything that Ame hasn't answered yet belongs together, even if there is a sticker in between. It is in the question twice.
             int last = chat.FindLastIndex(line => line.Typed && !line.FromAme), start = last + 1, before = 0;
@@ -87,10 +116,15 @@ namespace OllamaJine
                 if (counts) unanswered.Insert(0, line);
             }
 
-            Func<ChatLine, string> text = line => line.Text.Replace("\n", " ");
-            string talk = string.Join("\n", chat.Take(last + 1).Skip(start).Select(line => (line.FromAme ? "Ame: " : nick + ": ") + text(line)))
-                + "\n\nThe message to judge is: \"" + string.Join(" / ", unanswered.Select(text)) + "\"";
-            return new List<OllamaCall.Message> { new OllamaCall.Message("system", rules.Replace("{nick}", nick)), new OllamaCall.Message("user", talk) };
+            string talk = Judge(string.Join("\n", chat.Take(last + 1).Skip(start).Select(line => line.Told(nick))),
+                string.Join(" / ", unanswered.Select(line => line.Text.Replace('\n', ' '))));
+            question.Add(new Message("user", talk));
+            return question;
+        }
+
+        private static string Judge(string talk, string message)
+        {
+            return talk + "\n\nThe message to judge is: \"" + message + "\"";
         }
 
         /// <summary>Reads the model's answer. Returns the kind of message, or null if the answer is unusable, and how much her stats change now.</summary>
@@ -98,7 +132,11 @@ namespace OllamaJine
         {
             stressChange = affectionChange = 0;
             object json;
-            try { json = Json.Parse(answer); } catch (FormatException) { return null; }
+            // Not every server makes the model stick to the schema, and then there may be thoughts or a code block around the answer.
+            answer = ReplyReader.WithoutThoughts(answer);
+            int start = answer.IndexOf('{'), end = answer.LastIndexOf('}');
+            if (start < 0 || end < start) return null;
+            try { json = Json.Parse(answer.Substring(start, end + 1 - start)); } catch (FormatException) { return null; }
             Kind kind = Array.Find(Kinds, any => Equals(any.Name, Json.Get(json, "kind")));
             if (kind == null) return null;
 

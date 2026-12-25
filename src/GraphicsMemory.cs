@@ -23,41 +23,23 @@ namespace OllamaJine
     {
         private static readonly int Card = CardMemory();
 
-        private static string _url, _model; // what is known, or being looked up
-        private static ModelLookup _lookup;
-        private static ModelInfo _info;     // null if the model runs on another computer
+        private static string _said;
 
-        /// <summary>How many of the model's layers may go to the card, or null to leave that to Ollama.</summary>
-        public static int? Layers { get; private set; }
-
-        /// <summary>Call this before each request. If it returns false, Ollama is still being asked about the model: try again in the next frame.</summary>
-        public static bool IsKnown()
+        /// <summary>How many of the model's layers may go to the card. Null if all of them fit.</summary>
+        public static int? Share(ModelInfo model, int context)
         {
-            if (ModSettings.MoreOptions.Value.Contains("num_gpu")) return true; // the player has decided
-            string url = ModSettings.Url.Value.Trim(), model = ModSettings.Model.Value.Trim();
-            if (url != _url || model != _model)
-            {
-                if (_lookup != null) _lookup.Cancel();
-                _url = url;
-                _model = model;
-                _info = null;
-                _lookup = OllamaCall.IsOnThisComputer(url) ? new ModelLookup(url, model) : null;
-            }
-            if (_lookup != null)
-            {
-                if (!_lookup.Update()) return false;
-                _info = _lookup.Models == null ? null : ModelInfo.Find(_lookup.Models, model);
-                _lookup = null;
-                if (_info == null || _info.Layers == 0) _url = null; // something is wrong; look again before the next request
-            }
-
-            int? layers = _info == null ? null : _info.LayersBesideTheGame(Card, ModSettings.ContextSize.Value);
-            if (layers != null && layers != Layers)
-                Plugin.Log.LogInfo("Only " + layers + " of the " + (_info.Layers + 1) + " layers of " + _info.Name + " go to the graphics card, so that enough of its memory "
-                    + "is left for the game. If you want to change that, set num_gpu in the Options setting.");
-            Layers = layers;
-            return true;
+            int? layers = model.LayersBesideTheGame(Card, context);
+            string news = layers == null ? null : "Only " + layers + " of the " + (model.Layers + 1) + " layers of " + model.Name + " go to the graphics card, "
+                + "so that enough of its memory is left for the game. If you want to change that, set num_gpu in the Options setting.";
+            if (news != null && news != _said) Plugin.Log.LogInfo(news);
+            _said = news;
+            return layers;
         }
+
+        /// <summary>
+        /// How much of what is free now has to stay free, in megabytes. The game is already running, but it takes more later on, and so do other programs.
+        /// </summary>
+        public static int Spare { get { return Card <= 0 ? 2000 : Math.Max(1000, Math.Min(Card / 4, 3000)); } }
 
         private static int CardMemory()
         {

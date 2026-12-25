@@ -11,7 +11,7 @@ using UnityEngine.UI;
 namespace OllamaJine
 {
     /// <summary>
-    /// The window with the settings for Ollama. For the game it is one more of its apps, so its window manager takes care of the
+    /// The window with the mod's settings. For the game it is one more of its apps, so its window manager takes care of the
     /// title bar, the button in the task bar, sorting, dragging and closing, on the title screen as well as on the desktop.
     /// </summary>
     internal static class SettingsWindow
@@ -79,8 +79,8 @@ namespace OllamaJine
             apps.RemoveAll(app => app.appType == App);
             apps.Add(new AppTypeToData(true)
             {
-                AppNameJP = "Ollama", AppName = (SystemTextType)Number, appType = App, InnerContent = content,
-                FirstWidth = 680f, FirstHeight = 656f, FirstPosX = 378f, FirstPosY = 900f
+                AppNameJP = "AI", AppName = (SystemTextType)Number, appType = App, InnerContent = content,
+                FirstWidth = 680f, FirstHeight = 696f, FirstPosX = 378f, FirstPosY = 900f
             });
         }
 

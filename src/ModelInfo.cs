@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace OllamaJine
 {
-    /// <summary>What Ollama says about one of its models. Older versions say less, so everything but the name can be missing.</summary>
+    /// <summary>What the server says about one of its models. Some say very little, so everything but the name can be missing.</summary>
     internal sealed class ModelInfo
     {
         public string Name;
@@ -16,11 +16,14 @@ namespace OllamaJine
         public double BytesPerToken;         // what the context takes in addition; 0 if unknown
         public List<string> ThinkingLevels;  // as in the settings; null if unknown
 
-        /// <summary>Reads the answer to /api/tags.</summary>
+        /// <summary>Reads the answer to /api/tags. Null if it comes from something else than Ollama.</summary>
         public static List<ModelInfo> ReadList(string json)
         {
+            object answer = Json.Parse(json);
+            var known = answer as Dictionary<string, object>;
+            if (known == null || !known.ContainsKey("models")) return null;
             var models = new List<ModelInfo>();
-            foreach (object entry in Json.Get(Json.Parse(json), "models") as List<object> ?? new List<object>())
+            foreach (object entry in known["models"] as List<object> ?? new List<object>())
             {
                 var model = new ModelInfo { Name = Json.Get(entry, "name") as string ?? "" };
                 model.ReadCapabilities(entry);
@@ -75,7 +78,7 @@ namespace OllamaJine
             return sum * numbers * 2;
         }
 
-        private static int Number(object json)
+        public static int Number(object json)
         {
             return json is double ? (int)Math.Min((double)json, int.MaxValue) : 0;
         }
@@ -93,31 +96,63 @@ namespace OllamaJine
             return (int)((Layers + 1) * room / size);
         }
 
-        /// <summary>The installed model with this name. As in Ollama, a name without a tag means the one that is tagged "latest".</summary>
+        /// <summary>The model with this name. As in Ollama, a name without a tag can also mean the one that is tagged "latest".</summary>
         public static ModelInfo Find(List<ModelInfo> models, string name)
         {
+            ModelInfo exact = models.Find(model => string.Equals(model.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (exact != null) return exact;
             if (name.IndexOf(':', name.LastIndexOf('/') + 1) < 0) name += ":latest";
             return models.Find(model => string.Equals(model.Name, name, StringComparison.OrdinalIgnoreCase));
         }
     }
 
-    /// <summary>Asks Ollama which models it has, and then for the details of the chosen one.</summary>
+    /// <summary>Finds out what kind of server there is, which models it has, and in Ollama's case also the details of the chosen one.</summary>
     internal sealed class ModelLookup
     {
-        private const int TimeoutMs = 4000;
+        private const int TimeoutMs = 4000, TimeoutMsOnline = 10000;
 
-        private readonly string _url, _chosen;
+        private readonly List<Api> _candidates;
+        private readonly string _chosen;
         private ModelInfo _asked;     // the model whose details have been asked for
-        private OllamaCall _call;
+        private ServerCall _call;
+        private Api _asking;          // the language of this call
 
-        /// <summary>Null if there is no Ollama at this address, or if it hasn't answered yet.</summary>
+        /// <summary>How to talk to the server. Only a guess as long as there are no models.</summary>
+        public Api Api { get; private set; }
+
+        /// <summary>Null if there is no server for language models at this address, or if it hasn't answered yet.</summary>
         public List<ModelInfo> Models { get; private set; }
 
-        public ModelLookup(string url, string chosen)
+        /// <summary>There is a server, but it wants another API key.</summary>
+        public bool NeedsKey { get; private set; }
+
+        /// <summary>Ollama has the model, but didn't say how large it is. So it is worth asking again.</summary>
+        public bool Incomplete { get; private set; }
+
+        /// <param name="kind">See <see cref="Api.Candidates"/>.</param>
+        public ModelLookup(string url, string key, string kind, string chosen)
         {
-            _url = url;
             _chosen = chosen;
-            _call = OllamaCall.Query(url, "/api/tags", null, TimeoutMs);
+            if (BuiltInServer.IsMeantBy(url)) // it doesn't have to run for this
+            {
+                chosen = _chosen = BuiltInServer.NameOf(chosen);
+                Models = BuiltInServer.Find();
+                Api = BuiltInServer.Api(chosen, 0, "", "");
+                return;
+            }
+            _candidates = Api.Candidates(url, key, kind);
+            Api = _candidates[0];
+            AskNext();
+        }
+
+        private int Timeout { get { return Api.IsNear(Api.Url) ? TimeoutMs : TimeoutMsOnline; } }
+
+        private void AskNext()
+        {
+            Api next = _candidates[0];
+            _candidates.RemoveAt(0);
+            _call = ServerCall.Query(next, next.ModelsPath, null, Timeout);
+            _asking = next;
         }
 
         /// <summary>Call this once per frame. Returns true when there is nothing more to come.</summary>
@@ -127,18 +162,31 @@ namespace OllamaJine
             string answer, error;
             if (!_call.ReadAll(out answer, out error)) return false;
 
+            int status = _call.Status;
             _call = null;
-            if (error != null) return true;
-            try
+            if (_asked != null)
             {
-                if (_asked != null) { _asked.ReadDetails(answer); return true; }
-                Models = ModelInfo.ReadList(answer);
+                Incomplete = error != null;
+                try { if (error == null) _asked.ReadDetails(answer); } catch (FormatException) { Incomplete = true; }
+                return true;
             }
-            catch (FormatException) { return true; } // something else than Ollama has answered
+            try { if (error == null) Models = _asking.ReadModels(answer); } catch (FormatException) { } // something else has answered
+            if (Models == null)
+            {
+                NeedsKey = status == 401 || status == 403;
+                if (NeedsKey) Api = _asking;
+                if (status == 0 || _candidates.Count == 0) return true; // nobody is there, so it is no use trying it in the other language
+                bool notThere = error == null || status == 404;
+                AskNext();
+                if (notThere && !NeedsKey) Api = _asking; // it isn't Ollama, so the other language is the better guess
+                return false;
+            }
 
-            _asked = ModelInfo.Find(Models, _chosen);
+            NeedsKey = false;
+            Api = _asking;
+            _asked = Api is OllamaApi ? ModelInfo.Find(Models, _chosen) : null;
             if (_asked == null) return true;
-            _call = OllamaCall.Query(_url, "/api/show", "{\"model\":" + Json.Quote(_asked.Name) + "}", TimeoutMs);
+            _call = ServerCall.Query(Api, "/api/show", "{\"model\":" + Json.Quote(_asked.Name) + "}", Timeout);
             return false;
         }
 

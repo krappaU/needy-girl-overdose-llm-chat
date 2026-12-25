@@ -1,0 +1,63 @@
+The release of Ollama JINE contains these other projects. Each belongs to its authors.
+
+winhttp.dll
+    UnityDoorstop 4.6.0, unchanged. GNU Lesser General Public License 2.1, see UnityDoorstop-LGPL-2.1.txt.
+    Source code: https://github.com/NeighTools/UnityDoorstop/tree/v4.6.0
+
+BepInEx/core
+    BepInEx 5.4.23.6, unchanged, https://github.com/BepInEx/BepInEx, with the libraries it consists of. MIT License.
+        BepInEx:    Copyright (c) 2018 Bepis
+        HarmonyX:   Copyright (c) 2020 BepInEx
+        MonoMod:    Copyright (c) 2015 - 2020 0x0ade
+        Mono.Cecil: Copyright (c) 2008 - 2015 Jb Evain, Copyright (c) 2008 - 2011 Novell, Inc.
+
+BepInEx/corlib
+    The .NET class libraries of Mono, in the version that belongs to Unity, https://github.com/Unity-Technologies/mono.
+    MIT License, Copyright (c) Microsoft Corporation, Copyright (c) Novell, Inc., Xamarin Inc. and the other authors of Mono.
+    Changed for this mod: tools/MakeLibraries.cs in its source code repairs two places in which they do not fit the game.
+
+BepInEx/llama
+    A part of llama.cpp v1.2.0 (build b13368), https://github.com/ggml-org/llama.cpp. MIT License, Copyright (c) 2023-2026 The ggml authors.
+    Changed for this mod: 35 bytes of ggml-vulkan.dll, so that it runs on Wine 11; see unpack_llama in tools/common.sh in its source code.
+    libomp.dll is the OpenMP library of LLVM, unchanged. Its licence is in LICENSE-LLVM-OpenMP.
+    These other projects are built into its files:
+        BoringSSL:     Apache License 2.0, see Apache-2.0.txt. Copyright (c) The BoringSSL Authors, The OpenSSL Project Authors and others.
+                       Source code: https://boringssl.googlesource.com/boringssl, version 0.20261208.0
+        cpp-httplib:   MIT License, Copyright (c) 2017-2026 Yuji Hirose
+        JSON for Modern C++: MIT License, Copyright (c) 2013-2025 Niels Lohmann
+        Wuffs:         MIT License, Copyright 2017-2023 The Wuffs Authors
+        miniaudio, subprocess.h: public domain
+        rotate-bits:   Apache License 2.0, see Apache-2.0.txt
+        SHA-1 by Steve Reid, SHA-256 by Igor Pavlov: public domain
+        xxHash:        BSD 2-Clause License, Copyright (c) 2012-2023 Yann Collet. All rights reserved.
+            Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+            following conditions are met:
+            * Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+            * Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
+              disclaimer in the documentation and/or other materials provided with the distribution.
+            THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+            INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+            DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+            SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+            SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+            WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+            OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+The MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

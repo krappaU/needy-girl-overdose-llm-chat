@@ -20,12 +20,15 @@ namespace OllamaJine
         {
             Log = Logger;
             ModSettings.Load(Config);
+            BuiltInServer.Folder = Paths.BepInExRootPath;
+            BuiltInServer.Log = Log.LogInfo;
+            BuiltInServer.Spare = GraphicsMemory.Spare;
 
             var harmony = new Harmony(Id);
             try
             {
                 // These look up private fields of the game. Do that now, so a game update shows here and not in the middle of a chat.
-                foreach (Type type in new[] { typeof(Game), typeof(ChatPanel), typeof(JineChat), typeof(SettingsWindow) })
+                foreach (Type type in new[] { typeof(Game), typeof(ChatPanel), typeof(JineChat), typeof(StreamChat), typeof(SettingsWindow) })
                     RuntimeHelpers.RunClassConstructor(type.TypeHandle);
                 harmony.PatchAll(typeof(Plugin).Assembly);
                 string model = ModSettings.Model.Value;

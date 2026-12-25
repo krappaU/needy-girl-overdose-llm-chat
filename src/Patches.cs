@@ -22,6 +22,27 @@ namespace OllamaJine
             private static void Postfix(JineView2D __instance) { __instance.gameObject.AddComponent<JineChat>(); }
         }
 
+        /// <summary>The same for a stream.</summary>
+        [HarmonyPatch(typeof(Live), nameof(Live.Awake))]
+        private static class AddStreamChat
+        {
+            private static void Postfix(Live __instance)
+            {
+                try { StreamChat.AddTo(__instance); }
+                catch (Exception e) { Plugin.Log.LogError("This stream has only the game's own comments.\n" + e); }
+            }
+        }
+
+        [HarmonyPatch(typeof(LiveScenario), nameof(LiveScenario.Play))]
+        private static class StreamGoesOn
+        {
+            private static void Prefix(LiveScenario __instance, Playing context)
+            {
+                var chat = __instance.GetComponentInParent<StreamChat>();
+                if (chat != null) chat.OnPlay(__instance, context);
+            }
+        }
+
         /// <summary>One of the two ways to the settings window.</summary>
         [HarmonyPatch(typeof(StartMenuView), "Awake")]
         private static class StartMenuEntry
@@ -100,12 +121,22 @@ namespace OllamaJine
 
             private static void Prefix(JineDrawable nakami, TMP_Text ___honbun)
             {
-                if (IsTyped(nakami)) ___honbun.richText = ___honbun.parseCtrlCharacters = false;
+                if (!IsTyped(nakami)) return;
+                ___honbun.richText = ___honbun.parseCtrlCharacters = false;
+                if (nakami.JineUserType == JineUserType.eventSeparator) ___honbun.enableKerning = false; // at this size, it swallows spaces
             }
 
             private static void Postfix(JineCell2D __instance, JineDrawable nakami, TMP_Text ___honbun, TMP_Text ____kidoku,
                 LayoutElement ___honbunElement, LayoutElement ___balloonElement, LayoutElement ___cellElement, float ___balloonHightOffset)
             {
+                if (IsTyped(nakami) && nakami.JineUserType == JineUserType.eventSeparator)
+                {
+                    // The game's own notes have only one line, so it doesn't make room for more.
+                    ___cellElement.minHeight = ___honbunElement.minHeight + 12f;
+                    var note = (RectTransform)__instance.transform;
+                    note.sizeDelta = new Vector2(note.sizeDelta.x, ___cellElement.minHeight);
+                    return;
+                }
                 if (!IsTyped(nakami) || nakami.JineUserType != JineUserType.pi || ___honbunElement.minWidth <= MaxWidth) return;
 
                 Vector4 margin = ___honbun.margin;

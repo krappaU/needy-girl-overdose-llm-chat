@@ -12,8 +12,16 @@ namespace OllamaJine
         public int Day, Part;   // when it was sent; the parts are noon, evening, night and past midnight
         public bool FromAme;
         public bool Typed;      // free text, and not one of the game's own messages
+        public bool IsNote;     // nobody has written this; it only says what has happened
+        public bool FromStream; // a note that contains the player's own words from a stream
         public string Text;
         public string Source;   // the same in every language: the name of a message or sticker from the game, or else what was typed
+
+        /// <summary>For questions about the chat: the message on one line, and who wrote it.</summary>
+        public string Told(string nick)
+        {
+            return (IsNote ? "" : FromAme ? "Ame: " : nick + ": ") + Text.Replace('\n', ' ');
+        }
     }
 
     /// <summary>The messages of one day, or a part of them if there are many. Ame forgets them together, and has one memory of them.</summary>
@@ -111,9 +119,9 @@ namespace OllamaJine
         /// models refuse a conversation that doesn't start with the user, and others read the very first message as a part of
         /// their instructions and don't answer it.
         /// </summary>
-        public static List<OllamaCall.Message> Conversation(List<ChatLine> lines, string greeting)
+        public static List<Message> Conversation(List<ChatLine> lines, string greeting)
         {
-            var conversation = new List<OllamaCall.Message>();
+            var conversation = new List<Message>();
             for (int i = 0; i < lines.Count; i++)
             {
                 ChatLine line = lines[i];
@@ -125,13 +133,13 @@ namespace OllamaJine
             return conversation;
         }
 
-        private static void Add(List<OllamaCall.Message> conversation, string role, string text)
+        private static void Add(List<Message> conversation, string role, string text)
         {
             int last = conversation.Count - 1;
             if (last >= 0 && conversation[last].Role == role)
-                conversation[last] = new OllamaCall.Message(role, conversation[last].Content + "\n" + text);
+                conversation[last] = new Message(role, conversation[last].Content + "\n" + text);
             else
-                conversation.Add(new OllamaCall.Message(role, text));
+                conversation.Add(new Message(role, text));
         }
     }
 }

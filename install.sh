@@ -2,15 +2,18 @@
 # Installs the mod into the game's folder. It only adds files: winhttp.dll, doorstop_config.ini and the folder BepInEx.
 # Run ./build.sh first. Running this again updates the mod and keeps your settings.
 #
-# You can choose the Ollama model in the game, or right here, for example: MODEL=mymodel ./install.sh
+# You can choose the model in the game, or right here, for example: MODEL=mymodel ./install.sh
 set -euo pipefail
 cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 source tools/common.sh
+need_game
 [ -f build/OllamaJine.dll ] || die "please run ./build.sh first"
 
 # BepInEx/corlib only exists where this mod has been installed.
 if [ ! -d "$GAME/BepInEx/corlib" ]; then
     for file in winhttp.dll doorstop_config.ini BepInEx; do
+        # After ./uninstall.sh, there may be models left.
+        [ "$file" != BepInEx ] || [ -n "$(find "$GAME/BepInEx" -mindepth 1 -maxdepth 1 ! -name models 2>/dev/null)" ] || continue
         [ ! -e "$GAME/$file" ] || die "$GAME/$file already exists, but this mod is not installed. Another mod may be using it, so nothing was changed."
     done
 fi
@@ -20,15 +23,18 @@ copy() { cp -r --remove-destination "$@"; }
 mkdir -p "$GAME/BepInEx/corlib" "$GAME/BepInEx/plugins"
 copy build/bepinex/BepInEx/core build/corlib "$GAME/BepInEx/"
 copy build/OllamaJine.dll "$GAME/BepInEx/plugins/"
-# The game has to use the complete .NET libraries. Its own copies stay where they are.
-sed 's/^dll_search_path_override *=[^\r]*/dll_search_path_override = BepInEx\\corlib/' build/bepinex/doorstop_config.ini > "$GAME/doorstop_config.ini"
-grep -q '^dll_search_path_override = BepInEx.corlib' "$GAME/doorstop_config.ini" || die "doorstop_config.ini has an unexpected format"
+if [ -f "$LLAMA_ZIP" ]; then # the built-in server is optional here
+    unpack_llama
+    mkdir -p "$GAME/BepInEx/models"
+    copy build/llama "$GAME/BepInEx/"
+fi
+doorstop_config "$GAME/doorstop_config.ini"
 copy build/bepinex/winhttp.dll "$GAME/"
 
 settings=$GAME/BepInEx/config/ngo.ollama.jine.cfg
 if [ -n "${MODEL:-}" ]; then
     mkdir -p "$GAME/BepInEx/config"
-    [ -f "$settings" ] || printf '[Ollama]\n\nModel = \n' > "$settings" # the game adds the other settings when it starts
+    [ -f "$settings" ] || printf '[Server]\n\nModel = \n' > "$settings" # the game adds the other settings when it starts
     sed -i "s|^Model *=.*|Model = $MODEL|" "$settings"
 fi
 
