@@ -41,6 +41,10 @@ namespace LlmJine
         private ModelLookup _known;            // the latest answer
         private float _nextLookup;
 
+        // Which model goes with which address, so that a name doesn't stay in the box when the player chooses another server.
+        private readonly Dictionary<string, string> _names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private string _home;                  // the address that the name in the box belongs to; null if the player has just typed it
+
         private HubLink _link;                 // what is in the box for the model, if it is a link to Hugging Face
         private string _linkText;              // the text that _link has been read from
         private HubListing _listing;           // the files there
@@ -63,9 +67,10 @@ namespace LlmJine
             _model.text = ModSettings.Model.Value;
             _changeStats.isOn = ModSettings.ChangeStats.Value;
             _streamChat.isOn = ModSettings.StreamChat.Value;
-            _url.onValueChanged.AddListener(delegate { StartAnew(); });
+            if (Model.Length > 0) _names[_home = Url] = Model;
+            _url.onValueChanged.AddListener(delegate { StartAnew(); ChangeName(Model.Length == 0); });
             _key.onValueChanged.AddListener(delegate { StartAnew(); });
-            _model.onValueChanged.AddListener(delegate { LookUp(0.8f); _nextListing = Time.unscaledTime + 0.8f; ShowModel(); });
+            _model.onValueChanged.AddListener(delegate { _home = null; LookUp(0.8f); _nextListing = Time.unscaledTime + 0.8f; ShowModel(); });
             // The player has closed the game in the middle of a download. With the link, they can continue it.
             string unfinished = BuiltInServer.IsMeantBy(Url) && HubLink.Read(Model) == null ? Download.LinkFor(BuiltInServer.NameOf(Model)) : null;
             if (unfinished != null) _model.text = _paused = unfinished;
@@ -82,6 +87,7 @@ namespace LlmJine
                 _lookup = null;
                 // The server may be started while the window is open, or a file be copied to the folder with the models.
                 if (_known.Models == null || _known.Api is BuiltInApi && (Chosen == null || !Chosen.CanChat)) LookUp(5f);
+                ChangeName(false);
                 if (_known.Models != null && Model.Length == 0 && !_model.isFocused && _known.Models.Count(model => model.CanChat) == 1) _model.text = _known.Models.Find(model => model.CanChat).Name;
                 ShowModel();
             }
@@ -203,6 +209,18 @@ namespace LlmJine
             ShowModel();
         }
 
+        /// <summary>
+        /// Replaces the name of a model from another server: with the one that was here before, or with nothing as soon as it is
+        /// certain that this server doesn't have it. A name that the player has just typed stays.
+        /// </summary>
+        private void ChangeName(bool isEmpty)
+        {
+            bool isForeign = _home != null && !string.Equals(_home, Url, StringComparison.OrdinalIgnoreCase);
+            string name;
+            if ((isForeign || isEmpty) && _names.TryGetValue(Url, out name)) _model.text = name;
+            else if (isForeign && _known != null && _known.Models != null && Chosen == null) _model.text = "";
+        }
+
         private void StopLookUp()
         {
             if (_lookup != null) _lookup.Cancel();
@@ -297,6 +315,7 @@ namespace LlmJine
         /// <summary>The status line, and the controls that depend on what the model is able to do.</summary>
         private void ShowModel()
         {
+            if (Chosen != null || Link != null && _home == null) _names[_home = Url] = Model; // names in Ollama can look like links
             ShowStatus();
             ((TMP_Text)_model.placeholder).text = BuiltInServer.IsMeantBy(Url) ? "https://huggingface.co/..." : "";
 
@@ -354,7 +373,7 @@ namespace LlmJine
             add("LM Studio", "http://127.0.0.1:1234");
             add("KoboldCpp", "http://127.0.0.1:5001");
             _list.Open((RectTransform)_url.transform, names, addresses.FindIndex(address => string.Equals(address, Url, StringComparison.OrdinalIgnoreCase)), null,
-                index => _url.text = addresses[index]);
+                index => { _url.text = addresses[index]; LookUp(0f); });
         }
 
         private void OpenModels()
