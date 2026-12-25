@@ -4,7 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>One message in the chat, as the model gets to read it.</summary>
     internal sealed class ChatLine

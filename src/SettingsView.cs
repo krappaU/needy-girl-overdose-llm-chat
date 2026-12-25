@@ -8,7 +8,7 @@ using UniRx;
 using UnityEngine;
 using UnityEngine.UI;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>The content of the settings window. Every part of it is a copy of something from the game's own windows.</summary>
     internal sealed class SettingsView : MonoBehaviour

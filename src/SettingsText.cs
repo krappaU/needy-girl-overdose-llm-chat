@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using NGO;
 using ngov3;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>The window's texts, in the order of the game's <see cref="LanguageType"/>.</summary>
     internal static class SettingsText

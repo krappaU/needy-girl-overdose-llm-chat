@@ -8,7 +8,7 @@ using UniRx;
 using UnityEngine;
 using UnityEngine.UI;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>
     /// The window with the mod's settings. For the game it is one more of its apps, so its window manager takes care of the
@@ -69,7 +69,7 @@ namespace OllamaJine
             if (known != null && known.InnerContent != null) return;
 
             // The view must not wake up in this original, only in the copy that the game makes of it for the window.
-            var content = new GameObject("OllamaSettings", typeof(RectTransform));
+            var content = new GameObject("ChatSettings", typeof(RectTransform));
             content.transform.SetParent(Widgets.Workshop, false);
             content.AddComponent<Image>().color = Widgets.Background;
             content.AddComponent<SettingsView>();
@@ -89,7 +89,7 @@ namespace OllamaJine
         {
             Button original = ControlPanelEntry(menu);
             Button entry = Object.Instantiate(original, original.transform.parent);
-            entry.name = "OllamaSettings";
+            entry.name = "ChatSettings";
             entry.transform.SetSiblingIndex(original.transform.GetSiblingIndex() + 1);
             entry.onClick = new Button.ButtonClickedEvent();
             entry.onClick.AddListener(delegate
@@ -107,7 +107,7 @@ namespace OllamaJine
         {
             RectTransform gear = TitleScreenGear(title);
             RectTransform button = Object.Instantiate(gear, Widgets.Workshop);
-            button.name = "OllamaSettings";
+            button.name = "ChatSettings";
             Object.DestroyImmediate(button.GetComponent<Shortcut_boot>());
             button.SetParent(gear, false);
             button.anchorMin = button.anchorMax = button.pivot = new Vector2(0.5f, 0.5f);

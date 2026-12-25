@@ -7,7 +7,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>A tiny web server for the tests. It answers every request with what the test wants.</summary>
     internal sealed class FakeServer : IDisposable
@@ -17,7 +17,7 @@ namespace OllamaJine
             public string Path, Key, Body, Range = "";
             public int Missing; // the test sets it: how many bytes less than announced arrive before the connection breaks
             // Path: the path starts with the method, for example "GET /v1/models"
-            public object Json { get { return OllamaJine.Json.Parse(Body); } }
+            public object Json { get { return LlmJine.Json.Parse(Body); } }
         }
 
         public readonly List<Request> Requests = new List<Request>();

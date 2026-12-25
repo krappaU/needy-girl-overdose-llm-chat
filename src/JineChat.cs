@@ -9,7 +9,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>Runs the conversation. One instance sits on the JINE window, which exists as long as a game is loaded.</summary>
     internal sealed class JineChat : MonoBehaviour

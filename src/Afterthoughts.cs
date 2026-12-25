@@ -4,7 +4,7 @@ using System.Linq;
 using Cysharp.Threading.Tasks;
 using ngov3;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>
     /// What the model does after Ame's reply: it judges how the player's message felt to her, and it writes down what she should

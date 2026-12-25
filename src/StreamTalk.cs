@@ -5,7 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>One comment of the player in the stream chat, and what Ame has said about it.</summary>
     internal sealed class Exchange

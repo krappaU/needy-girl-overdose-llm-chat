@@ -37,22 +37,22 @@ for file in "$managed"/*.dll; do
     [ -f "build/corlib/$(basename "$file")" ] || libraries+=("$file")
 done
 compile() { compile_mod "$data/NetCoreRuntime/dotnet" "$data/DotNetSdkRoslyn/csc.dll" "$@"; }
-compile build/OllamaJine.dll -debug:embedded "${libraries[@]}"
-echo "Built build/OllamaJine.dll"
+compile build/LlmJine.dll -debug:embedded "${libraries[@]}"
+echo "Built build/LlmJine.dll"
 
 if [ "${1:-}" = references ]; then
     "$mono" "$mcs" -r:build/obj/Mono.Cecil.dll -out:build/obj/MakeReferences.exe tools/MakeReferences.cs
     rm -rf lib
-    "$mono" build/obj/MakeReferences.exe build/OllamaJine.dll src lib build/corlib "$core" "$managed"
+    "$mono" build/obj/MakeReferences.exe build/LlmJine.dll src lib build/corlib "$core" "$managed"
     rm lib/BepInEx.dll lib/0Harmony.dll # these come from BepInEx itself
 fi
 if [ -n "${1:-}" ]; then
     # Compiled against lib/, the mod has to be exactly the same. Only the debug information differs, so it is left out here.
     mkdir build/obj/{real,lib}
-    compile build/obj/real/OllamaJine.dll -debug- "${libraries[@]}" & real=$!
-    compile build/obj/lib/OllamaJine.dll -debug- lib/*.dll || die "lib/ is out of date. Please run: ./build.sh references"
+    compile build/obj/real/LlmJine.dll -debug- "${libraries[@]}" & real=$!
+    compile build/obj/lib/LlmJine.dll -debug- lib/*.dll || die "lib/ is out of date. Please run: ./build.sh references"
     wait $real
-    cmp build/obj/{real,lib}/OllamaJine.dll || die "lib/ is out of date. Please run: ./build.sh references"
+    cmp build/obj/{real,lib}/LlmJine.dll || die "lib/ is out of date. Please run: ./build.sh references"
     echo "lib/ is up to date"
 fi
 

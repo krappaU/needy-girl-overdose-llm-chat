@@ -10,7 +10,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>
     /// The server that the mod brings along: llama.cpp's llama-server.exe, for players who don't want to install anything else. It is a

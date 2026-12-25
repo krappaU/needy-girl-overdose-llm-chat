@@ -10,7 +10,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>Every place where the mod hooks into the game's code.</summary>
     internal static class Patches

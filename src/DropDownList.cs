@@ -6,7 +6,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>A list to choose from. It lies on top of the window's other controls and closes as soon as the player clicks elsewhere.</summary>
     internal sealed class DropDownList

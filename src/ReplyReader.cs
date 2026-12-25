@@ -5,7 +5,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using ngov3;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>
     /// Turns the model's streamed text into chat bubbles. A bubble is ready as soon as its line is complete,

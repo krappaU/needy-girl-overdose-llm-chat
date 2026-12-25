@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 using BepInEx;
 using BepInEx.Configuration;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>The settings, kept in a text file that is read again before every message.</summary>
     internal static class ModSettings

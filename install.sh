@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 source tools/common.sh
 need_game
-[ -f build/OllamaJine.dll ] || die "please run ./build.sh first"
+[ -f build/LlmJine.dll ] || die "please run ./build.sh first"
 
 # BepInEx/corlib only exists where this mod has been installed.
 if [ ! -d "$GAME/BepInEx/corlib" ]; then
@@ -22,7 +22,15 @@ fi
 copy() { cp -r --remove-destination "$@"; }
 mkdir -p "$GAME/BepInEx/corlib" "$GAME/BepInEx/plugins"
 copy build/bepinex/BepInEx/core build/corlib "$GAME/BepInEx/"
-copy build/OllamaJine.dll "$GAME/BepInEx/plugins/"
+copy build/LlmJine.dll "$GAME/BepInEx/plugins/"
+
+# Before the first release, the mod was called "Ollama JINE". Its settings are copied, and its old files would load the mod twice.
+for old in "$GAME/BepInEx/config/ngo.ollama.jine."*; do
+    new=$GAME/BepInEx/config/ngo.llm.jine.${old##*/ngo.ollama.jine.}
+    [ ! -f "$old" ] || [ -e "$new" ] || cp -p "$old" "$new"
+done
+rm -f "$GAME/BepInEx/plugins/OllamaJine.dll" "$GAME/BepInEx/licenses/OllamaJINE.txt" "$GAME/OllamaJINE-README.txt"
+
 if [ -f "$LLAMA_ZIP" ]; then # the built-in server is optional here
     unpack_llama
     mkdir -p "$GAME/BepInEx/models"
@@ -31,7 +39,7 @@ fi
 doorstop_config "$GAME/doorstop_config.ini"
 copy build/bepinex/winhttp.dll "$GAME/"
 
-settings=$GAME/BepInEx/config/ngo.ollama.jine.cfg
+settings=$GAME/BepInEx/config/ngo.llm.jine.cfg
 if [ -n "${MODEL:-}" ]; then
     mkdir -p "$GAME/BepInEx/config"
     [ -f "$settings" ] || printf '[Server]\n\nModel = \n' > "$settings" # the game adds the other settings when it starts

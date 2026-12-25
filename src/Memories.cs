@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>
     /// Short notes about earlier days, written by the model. With them, Ame remembers more than fits into its context. They help

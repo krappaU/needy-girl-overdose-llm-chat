@@ -7,7 +7,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Threading;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>
     /// Fetches a model into the folder of the built-in server. It goes on while the player plays, and can be continued later: until a file

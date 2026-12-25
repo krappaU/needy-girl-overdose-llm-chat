@@ -8,7 +8,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>A link to a model on Hugging Face, in one of the many forms in which people copy it.</summary>
     internal sealed class HubLink
@@ -54,7 +54,7 @@ namespace OllamaJine
         public static HttpWebRequest Request(string address)
         {
             var request = (HttpWebRequest)WebRequest.Create(address);
-            request.UserAgent = "OllamaJINE";
+            request.UserAgent = "LLM-JINE";
             request.KeepAlive = false;
             request.Timeout = 20000;
             request.ReadWriteTimeout = 30000;

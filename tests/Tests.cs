@@ -7,7 +7,7 @@ using System.Reflection;
 using System.Text;
 using ngov3;
 
-namespace OllamaJine
+namespace LlmJine
 {
     internal static class Tests
     {

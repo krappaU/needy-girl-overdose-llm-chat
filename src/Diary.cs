@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>
     /// Works out on which day the two of them did what. The game only keeps a list without any days. But every action takes a

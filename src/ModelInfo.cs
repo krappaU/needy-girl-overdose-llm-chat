@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>What the server says about one of its models. Some say very little, so everything but the name can be missing.</summary>
     internal sealed class ModelInfo

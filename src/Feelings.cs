@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>
     /// What talking does to Ame's stats. The model only says what kind of message the player has written; it is much better at

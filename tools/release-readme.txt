@@ -1,4 +1,4 @@
-Ollama JINE - chat with Ame in NEEDY GIRL OVERDOSE
+LLM JINE - chat with Ame in NEEDY GIRL OVERDOSE
 
 INSTALL
 1. In Steam, right-click the game, then Manage > Browse local files.
@@ -14,7 +14,7 @@ INSTALL
    server. The README on the project's page says more.
 
 UNINSTALL
-Delete winhttp.dll, doorstop_config.ini, OllamaJINE-README.txt and the folder BepInEx (your models are
+Delete winhttp.dll, doorstop_config.ini, LLM-JINE-README.txt and the folder BepInEx (your models are
 in there too, in BepInEx/models). Your saved games keep working.
 
 The mod is under the MIT licence. This and the licences of everything else in here are in BepInEx/licenses.

@@ -8,7 +8,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>
     /// The chat during a stream. The model writes most of the comments while the stream is running, and the player can write some, too: then
@@ -352,7 +352,7 @@ namespace OllamaJine
         private void BuildInput()
         {
             _box = Widgets.Copy(AppType.Login, "Image/InputField (TMP)", _live.transform.Find("Body"));
-            _box.name = "OllamaJine comment";
+            _box.name = "LlmJine comment";
             Widgets.Place(_box, 788f, 586f, 388f, 40f);
             _input = _box.GetComponent<TMP_InputField>();
             Widgets.Outline(_box, _input);

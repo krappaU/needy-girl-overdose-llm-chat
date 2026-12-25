@@ -9,8 +9,8 @@ csc=$(dotnet --list-sdks | sed -n 's/^\([^ ]*\) \[\(.*\)\]$/\2\/\1\/Roslyn\/binc
 rm -rf build
 mkdir -p build/obj
 unpack_bepinex
-compile_mod dotnet "$csc" build/OllamaJine.dll -debug:embedded lib/*.dll
-echo "Built build/OllamaJine.dll"
+compile_mod dotnet "$csc" build/LlmJine.dll -debug:embedded lib/*.dll
+echo "Built build/LlmJine.dll"
 if [ -f third_party/corlib.zip ]; then
     unzip -q third_party/corlib.zip '*.dll' -d build/corlib
     (cd build/corlib && sha256sum --check --quiet ../../tools/corlib.sha256) || die "third_party/corlib.zip is damaged or a different version"

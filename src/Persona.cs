@@ -4,7 +4,7 @@ using System.Globalization;
 using System.Linq;
 using ngov3;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>How Ame texts in one of the game's languages.</summary>
     internal sealed class Tongue

@@ -1,6 +1,6 @@
 using ngov3;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>What the mod knows about the server and the model in the settings. It finds out before the first request.</summary>
     internal static class Server

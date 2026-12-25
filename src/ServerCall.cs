@@ -7,7 +7,7 @@ using System.Net;
 using System.Text;
 using System.Threading;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>
     /// One request to the server with the model. It runs on its own thread so the game never freezes; the game's main thread collects the

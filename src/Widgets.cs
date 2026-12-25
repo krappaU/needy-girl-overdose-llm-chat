@@ -5,7 +5,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>Copies of the controls in the game's own windows, and what is needed to arrange them.</summary>
     internal static class Widgets
@@ -31,7 +31,7 @@ namespace OllamaJine
             get
             {
                 if (_workshop != null) return _workshop;
-                var place = new GameObject("OllamaJine workshop");
+                var place = new GameObject("LlmJine workshop");
                 place.SetActive(false);
                 Object.DontDestroyOnLoad(place);
                 return _workshop = place.transform;

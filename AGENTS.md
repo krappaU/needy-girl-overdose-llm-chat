@@ -6,7 +6,7 @@ What the mod does and how to install it: [README.md](README.md). This file has w
 
 | | |
 |---|---|
-| `./build.sh` | Builds `build/OllamaJine.dll` against the installed game |
+| `./build.sh` | Builds `build/LlmJine.dll` against the installed game |
 | `./build.sh test` | Also runs the tests, and checks that `lib/` is up to date. Takes a few seconds. |
 | `./build.sh references` | Renews `lib/`. Needed when the mod uses something new from the game or Unity. |
 | `./install.sh`, `./uninstall.sh` | Put the mod into the game's folder and remove it. `GAME=/other/copy` for a test copy. |
@@ -14,11 +14,12 @@ What the mod does and how to install it: [README.md](README.md). This file has w
 
 ## Rules
 
-- Never commit files or texts of the game: no decompiled code, no dialogues, no pictures. `lib/` is fine, it only has names and signatures.
-- Never change the game's own files, and never touch the player's saves (`Windose_Data/*.es3`), `BepInEx/config/ngo.ollama.jine.cfg` or their
+- Never commit files or texts of the game: no decompiled code, no dialogues, no pictures. `lib/` is fine, it only has names
+  and signatures, and so is the screenshot of the mod in `docs/`.
+- Never change the game's own files, and never touch the player's saves (`Windose_Data/*.es3`), `BepInEx/config/ngo.llm.jine.cfg` or their
   prompt file. Test with a copy of the game.
 - Test copies run without sound. Before using the graphics card, look whether a game is running on it.
-- The id `ngo.ollama.jine` and the names in the settings file must not change after a release, or players lose their settings.
+- The id `ngo.llm.jine` and the names in the settings file must not change after a release, or players lose their settings.
 - A prompt file that the player has edited never gets new default text. So new facts about the game have to go into a placeholder such as
   `{doings}` in `Persona.cs`, not only into the text around it.
 - Don't log API keys, and don't send them over plain `http://` except in the local network.
@@ -73,7 +74,7 @@ What the mod does and how to install it: [README.md](README.md). This file has w
 
 ## Releasing
 
-Nothing of this has been tried on GitHub yet.
+The build on every push works on GitHub. The release part of the action has not been tried yet.
 
 Once, before the first release, and again whenever `tools/corlib.sha256` changes: GitHub can't make the .NET libraries, because that takes the
 game and a Unity editor. So they are uploaded by hand as a release of their own, called `libraries-1`.

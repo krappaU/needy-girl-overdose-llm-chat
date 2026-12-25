@@ -5,7 +5,7 @@ using System.Linq;
 using System.Net;
 using System.Text;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>One entry of the conversation that is sent to the model.</summary>
     internal struct Message

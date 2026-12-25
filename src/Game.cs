@@ -6,7 +6,7 @@ using NGO;
 using ngov3;
 using UnityEngine;
 
-namespace OllamaJine
+namespace LlmJine
 {
     internal enum ChatState
     {

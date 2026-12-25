@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>
     /// Just enough JSON for talking to the servers. The game does ship Newtonsoft.Json, but Unity has stripped

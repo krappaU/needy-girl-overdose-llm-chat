@@ -6,7 +6,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.Rendering;
 using UnityEngine.UI;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>
     /// The lower part of the JINE window. While the chat is open it shows the game's own text box in place of the stickers,
@@ -66,7 +66,7 @@ namespace OllamaJine
             _textPanel.gameObject.SetActive(false); // copies of inactive objects don't start running
             _switch = Object.Instantiate(_textPanel, _textPanel.transform.parent, false);
             _textPanel.gameObject.SetActive(wasActive);
-            _switch.name = "OllamaJine switch";
+            _switch.name = "LlmJine switch";
             _switchClicks = _switch.GetComponent<GraphicRaycaster>();
             Transform copy = null;
             foreach (Transform child in _switch.transform)

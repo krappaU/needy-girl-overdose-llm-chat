@@ -13,7 +13,7 @@ namespace UnityEngine
     }
 }
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>
     /// The game crashes when the graphics card runs out of memory, and Ollama doesn't always notice that it has to share the

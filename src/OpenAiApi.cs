@@ -5,7 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace OllamaJine
+namespace LlmJine
 {
     /// <summary>
     /// The language of OpenAI, which many servers speak with an accent of their own. What one of them needs, the next one refuses.

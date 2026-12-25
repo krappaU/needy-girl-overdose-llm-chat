@@ -1,4 +1,4 @@
-The release of Ollama JINE contains these other projects. Each belongs to its authors.
+The release of LLM JINE contains these other projects. Each belongs to its authors.
 
 winhttp.dll
     UnityDoorstop 4.6.0, unchanged. GNU Lesser General Public License 2.1, see UnityDoorstop-LGPL-2.1.txt.

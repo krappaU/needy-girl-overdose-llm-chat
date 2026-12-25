@@ -6,9 +6,9 @@ source tools/common.sh
 need_game
 [ -d "$GAME/BepInEx/corlib" ] || die "the mod is not installed in $GAME"
 
-others=$(find "$GAME/BepInEx/plugins" "$GAME/BepInEx/patchers" -iname '*.dll' ! -name OllamaJine.dll 2>/dev/null || true)
+others=$(find "$GAME/BepInEx/plugins" "$GAME/BepInEx/patchers" -iname '*.dll' ! -name LlmJine.dll 2>/dev/null || true)
 if [ -n "$others" ]; then
-    rm -f "$GAME/BepInEx/plugins/OllamaJine.dll" "$GAME/BepInEx/config/ngo.ollama.jine."*
+    rm -f "$GAME/BepInEx/plugins/LlmJine.dll" "$GAME/BepInEx/config/ngo.llm.jine."*
     rm -rf "$GAME/BepInEx/llama"
     rm -f "$GAME/BepInEx/"llama-server{,.old}.log "$GAME/BepInEx/models/README.txt"
     [ -z "$(ls -A "$GAME/BepInEx/models" 2>/dev/null)" ] || echo "Your models are still in $GAME/BepInEx/models"
@@ -17,7 +17,7 @@ if [ -n "$others" ]; then
     echo "$others"
     exit
 fi
-rm -f "$GAME/winhttp.dll" "$GAME/doorstop_config.ini" "$GAME/OllamaJINE-README.txt"
+rm -f "$GAME/winhttp.dll" "$GAME/doorstop_config.ini" "$GAME/LLM-JINE-README.txt"
 if [ -n "$(find "$GAME/BepInEx/models" -iname '*.gguf' 2>/dev/null)" ]; then
     # Models are large, and nobody wants to download them twice.
     find "$GAME/BepInEx" -mindepth 1 -maxdepth 1 ! -name corlib ! -name models -exec rm -rf {} +

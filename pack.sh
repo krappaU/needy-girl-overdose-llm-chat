@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Packs what a player has to unpack into the game's folder: build/release/OllamaJINE-<version>.zip
+# Packs what a player has to unpack into the game's folder: build/release/LLM-JINE-<version>.zip
 # Run ./build.sh first.
 #
 # "./pack.sh libraries" packs the adapted .NET libraries instead, and notes their checksums in tools/corlib.sha256. GitHub
@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 source tools/common.sh
-[ -f build/OllamaJine.dll ] && [ -f build/corlib/mscorlib.dll ] || die "please run ./build.sh first"
+[ -f build/LlmJine.dll ] && [ -f build/corlib/mscorlib.dll ] || die "please run ./build.sh first"
 rm -rf build/release
 mkdir -p build/release/files
 
@@ -33,15 +33,15 @@ version=$(sed -n 's/.*BepInPlugin(Id, "[^"]*", "\([^"]*\)").*/\1/p' src/Plugin.c
 game=build/release/files
 mkdir -p $game/BepInEx/{plugins,licenses}
 cp -r build/bepinex/BepInEx/core build/corlib $game/BepInEx/
-cp build/OllamaJine.dll $game/BepInEx/plugins/
+cp build/LlmJine.dll $game/BepInEx/plugins/
 cp licenses/* $game/BepInEx/licenses/
 unpack_llama
 cp -r build/llama $game/BepInEx/
 unzip -q "$LLAMA_ZIP" LICENSE-LLVM-OpenMP -d $game/BepInEx/licenses
 mkdir $game/BepInEx/models
 printf 'Put models for the built-in server here: files that end with .gguf\r\n' > $game/BepInEx/models/README.txt
-cp LICENSE $game/BepInEx/licenses/OllamaJINE.txt
+cp LICENSE $game/BepInEx/licenses/LLM-JINE.txt
 cp build/bepinex/winhttp.dll $game/
 doorstop_config $game/doorstop_config.ini
-sed 's/$/\r/' tools/release-readme.txt > $game/OllamaJINE-README.txt
-pack "OllamaJINE-$version.zip"
+sed 's/$/\r/' tools/release-readme.txt > $game/LLM-JINE-README.txt
+pack "LLM-JINE-$version.zip"

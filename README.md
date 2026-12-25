@@ -1,4 +1,6 @@
-# Ollama JINE
+# LLM JINE
+
+![The JINE messenger in the game. The player asks where their first date was, and Ame answers: our first date was in akihabara](docs/chat.png)
 
 A mod for NEEDY GIRL OVERDOSE that lets you talk to Ame. Type anything you like into the JINE messenger, and a language
 model answers as her: on your own computer, with the server that comes with the mod or with [Ollama](https://ollama.com), or on any other server you choose. She knows the day and the time, how many
@@ -11,7 +13,7 @@ on air. It works in all of the game's languages.
 You need the game from Steam and a language model, which is one large file. The mod can run it by itself, so there is nothing else to
 install. If you already use Ollama or [another server](#the-model), the mod works with that too.
 
-1. Download `OllamaJINE-….zip` from the releases page of this project.
+1. Download `LLM-JINE-….zip` from the [releases page](https://github.com/krappaU/needy-girl-overdose-llm-chat/releases).
 2. In Steam, right-click the game and choose *Manage > Browse local files*. A folder with `Windose.exe` opens. Unpack the
    whole zip into it, so that `winhttp.dll` is next to `Windose.exe`.
 3. **Only on Linux and Steam Deck:** right-click the game, choose *Properties > General* and set the launch options to
@@ -38,7 +40,7 @@ The mod was made and tested on Linux with Proton. It should run on Windows too, 
 in both cases, but nobody has tried it there yet, nor on a Steam Deck. Please report how it goes.
 
 To update, unpack the new zip over the old files. Your settings stay. To remove the mod, delete `winhttp.dll`,
-`doorstop_config.ini`, `OllamaJINE-README.txt` and the folder `BepInEx`. The game's own files are never changed, and your saves
+`doorstop_config.ini`, `LLM-JINE-README.txt` and the folder `BepInEx`. The game's own files are never changed, and your saves
 also load without the mod. The folder `BepInEx` also contains your models, so move them somewhere else first if you want to keep them.
 
 ### What is BepInEx, and do I have to install it?
@@ -48,7 +50,7 @@ games. **It is already in the zip**, so don't install it separately. The usual d
 anyway: the game's .NET libraries lack everything the game doesn't use itself, and BepInEx can't run on those. The zip has the
 complete libraries in `BepInEx/corlib` and a setting that points to them.
 
-If you already have other mods with BepInEx for this game, copy only `BepInEx/plugins/OllamaJine.dll` from the zip. Then the mod
+If you already have other mods with BepInEx for this game, copy only `BepInEx/plugins/LlmJine.dll` from the zip. Then the mod
 has to run on the libraries of your BepInEx pack. That is untested; if it fails, make a backup and unpack the whole zip.
 
 ### Why the launch option on Linux?
@@ -81,7 +83,7 @@ The mod finds out by itself what kind of server is behind the address in the set
 
 Everything else that works like OpenAI's API (`/v1/chat/completions`) should be fine too. Tested so far: the built-in one, Ollama and `llama-server`.
 Only with the built-in server and Ollama can the mod limit the graphics memory. With another server on the same computer, leave about 5 GB of the
-card free yourself. The API key is stored as plain text in `BepInEx/config/ngo.ollama.jine.cfg`, so don't show that file to anybody.
+card free yourself. The API key is stored as plain text in `BepInEx/config/ngo.llm.jine.cfg`, so don't show that file to anybody.
 Each message takes two requests: one for the reply, and a short one for [what it does to her](#what-it-does-to-her).
 
 ### The built-in server
@@ -117,7 +119,7 @@ Good to know:
 
 The first answer takes longer because the model has to be loaded. If that happens again after every break, keep it in memory
 for longer. If the model hasn't begun to answer after 120 seconds, the mod gives up; a slow computer may need a higher `TimeoutSeconds` in
-`ngo.ollama.jine.cfg`.
+`ngo.llm.jine.cfg`.
 
 ### Context size
 
@@ -162,7 +164,7 @@ doesn't always notice that it has to share the card with a game. So the mod help
 
 The built-in server looks at how much of the card is free when it starts, and leaves up to 3 GB of that alone.
 
-To choose the number yourself, write `Options = num_gpu=20` into `ngo.ollama.jine.cfg`. The mod only does all this if the address is
+To choose the number yourself, write `Options = num_gpu=20` into `ngo.llm.jine.cfg`. The mod only does all this if the address is
 `127.0.0.1` or `localhost`, because another computer has its own graphics card.
 
 ## Chatting
@@ -228,12 +230,12 @@ stats, and whether the model writes in the stream chat. They apply to your next 
 
 There is more in the folder `BepInEx/config`:
 
-- `ngo.ollama.jine.cfg` has the same settings and a few more, such as the length of the replies, each with an explanation.
-- `ngo.ollama.jine.prompt.txt` tells the model who Ame is and how she texts. The words in braces, such as `{mood}`, are
+- `ngo.llm.jine.cfg` has the same settings and a few more, such as the length of the replies, each with an explanation.
+- `ngo.llm.jine.prompt.txt` tells the model who Ame is and how she texts. The words in braces, such as `{mood}`, are
   filled in from the game. If you change the file, it stays as it is when you update the mod. Delete it to get the original text
-  back. `ngo.ollama.jine.prompt.original.txt` is only
+  back. `ngo.llm.jine.prompt.original.txt` is only
   there for comparison.
-- `ngo.ollama.jine.memories.txt` has the notes about earlier days. If you delete it, the model writes them again.
+- `ngo.llm.jine.memories.txt` has the notes about earlier days. If you delete it, the model writes them again.
 
 ## Good to know
 
@@ -297,9 +299,10 @@ players. The action in `.github/workflows/build.yml` compiles the mod on GitHub 
 
 ## Licence
 
-The mod is under the [MIT licence](LICENSE). Two things are not covered by it:
+The mod is under the [MIT licence](LICENSE). Three things are not covered by it:
 
 - What the zip contains besides the mod. These projects have their own licences, see [licenses/THIRD-PARTY.txt](licenses/THIRD-PARTY.txt).
 - `lib/`, which has names and signatures from the game, Unity and other libraries. They belong to their authors.
+- The screenshot. The art in it belongs to the makers of the game.
 
 This is a fan project. It has nothing to do with the makers of NEEDY GIRL OVERDOSE, and contains no files of the game.
