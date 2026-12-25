@@ -11,9 +11,11 @@ source tools/common.sh
 rm -rf build/release
 mkdir -p build/release/files
 
-# pack NAME : everything in build/release/files. Without the times of the files, the same content gives the same zip.
+# pack NAME : everything in build/release/files. All files get the time of the last commit, so the same commit gives the same zip.
+# It has to be a new time in each release: BepInEx remembers what it knows about a plugin until the time of the file changes.
 pack() {
-    find build/release/files -exec touch -d 2000-01-01T00:00Z {} +
+    local time; time=$(git log -1 --format=%ct)
+    find build/release/files -exec touch -d "@$time" {} +
     (cd build/release/files && find . -type f | LC_ALL=C sort | TZ=UTC zip -qX "../$1" -@)
     rm -rf build/release/files
     (cd build/release && sha256sum "$1" > SHA256SUMS)
